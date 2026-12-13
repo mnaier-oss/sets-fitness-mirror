@@ -1,0 +1,2448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0a0b">
+<title>SETS · 训练计数器</title>
+<meta name="description" content="做完一组，点一下。极简的训练组数计数器。">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SETS">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0b'/%3E%3Cpath d='M8 17l6 6L25 10' fill='none' stroke='%23bdf34b' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- 添加到主屏幕时的图标；manifest.json 让安卓也能以独立窗口打开（仅这两个文件缺失时才会退回普通网页，不影响使用） -->
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="mirror.css">
+<style>
+/* ============================================================
+   设计规范 · 令牌
+   ============================================================ */
+:root {
+  /* 颜色：黑底 + 荧光绿。绿色是唯一的强调色：主操作按钮和进度都用它 */
+  --bg: #0a0a0b;
+  --surface: #17171a;
+  --fill: rgba(255, 255, 255, .07);
+  --fill-2: rgba(255, 255, 255, .12);
+  --line: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .16);
+  --fg: #f5f5f7;
+  --fg-2: rgba(245, 245, 247, .62);
+  --fg-3: rgba(245, 245, 247, .48);
+  --acc: #bdf34b;
+  --acc-ink: #0a0a0b;
+  --acc-press: #a9de3a;
+  --acc-hover: #cafa5e;
+  --tick: rgba(255, 255, 255, .12);
+  --tick-next: rgba(255, 255, 255, .46);
+  --white: #f5f5f7;
+  --ink: #0a0a0b;
+
+  /* 字体：拉丁字母与数字用内嵌的 Inter，中文走系统字体 */
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Helvetica Neue", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --font-display: "Inter Display", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+
+  /* 间距与圆角 */
+  --pad-x: clamp(20px, 5vw, 32px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 26px;
+  --r-xl: 32px;
+}
+/* 动效曲线定义在脚本里（见“动效”一节），由 Framer Motion 统一执行；这里只放纯颜色过渡 */
+
+/* ============================================================
+   基础
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-user-select: none; user-select: none; }
+h2, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+[hidden] { display: none !important; }
+::selection { background: rgba(189, 243, 75, .28); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+.scroll { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .14) transparent; }
+.ic { display: block; flex: none; }
+
+/* 画布：近黑底，只在顶部留一点极淡的环境光 */
+.app {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(85% 52% at 50% -14%, #151517 0%, transparent 62%),
+    var(--bg);
+}
+
+/* ============================================================
+   视图
+   ============================================================ */
+.view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* 正在淡出的旧视图：压在上层、不拦截点击 */
+.view.is-leaving { z-index: 2; pointer-events: none; }
+/* 刚出现的完成页：短暂忽略点击，防止最后一组多按的那一下误触“返回主页” */
+.view.is-guarded { pointer-events: none; }
+
+/* ============================================================
+   顶栏
+   ============================================================ */
+.topbar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(56px + var(--safe-t));
+  padding: var(--safe-t) 10px 0;
+}
+.topbar-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-left: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .34em;
+  margin-right: -.34em; /* 抵消最后一个字母后面多出的字距 */
+  color: var(--fg-2);
+}
+.brand-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+.iconbtn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fg-2);
+  transition: color .18s ease-out, background-color .18s ease-out;
+}
+.iconbtn-spacer { width: 44px; flex: none; }
+
+html.is-fs .ic-expand { display: none; }
+html:not(.is-fs) .ic-compress { display: none; }
+
+/* ============================================================
+   按钮：主操作是绿底黑字。按压缩放与回弹由 Framer Motion 驱动（见 data-press）
+   ============================================================ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  transition: background-color .15s ease-out;
+}
+.btn:active { background-color: var(--press, var(--fill-2)); }
+.btn:disabled { opacity: .32; pointer-events: none; }
+.btn-primary { width: 100%; background: var(--acc); color: var(--acc-ink); --press: var(--acc-press); }
+.btn-tint { width: 100%; background: var(--fill); color: var(--fg); }
+.pill {
+  flex: none;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 500;
+  transition: background-color .18s ease-out;
+}
+.pill:active { background: var(--fill-2); }
+.linkbtn {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg-2);
+  transition: color .18s ease-out;
+}
+.linkbtn:disabled { opacity: .3; pointer-events: none; }
+@media (hover: hover) {
+  .iconbtn:hover { color: var(--fg); background: var(--fill); }
+  .btn-primary:hover { background: var(--acc-hover); }
+  .btn-tint:hover, .pill:hover { background: var(--fill-2); }
+  .linkbtn:hover { color: var(--fg); }
+}
+
+/* ============================================================
+   滚动数字：等宽数字，每列独立滚动
+   ============================================================ */
+.num {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  max-width: 100%;
+  line-height: 1;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -.045em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.num-cols { display: flex; }
+.dcol { position: relative; display: inline-block; letter-spacing: 0; }
+.dcol + .dcol { margin-left: -.045em; }
+.dghost { display: block; visibility: hidden; height: 1em; }
+.dclip { position: absolute; inset: 0; overflow: hidden; }
+.dstrip { display: block; will-change: transform; }
+.dstrip > span { display: block; height: 1em; text-align: center; }
+.num-tail {
+  padding-left: .16em;
+  font-size: .3em;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--fg-3);
+}
+.num-tail.is-unit { font-size: .2em; }
+
+/* 小数字：旧值上浮淡出、新值从下方进入 */
+.roll {
+  position: relative;
+  display: inline-block;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.roll-v { display: inline-block; }
+.roll-g { position: absolute; left: 0; top: 0; pointer-events: none; }
+
+/* ============================================================
+   视图一：训练准备
+   ============================================================ */
+.home-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 var(--pad-x);
+}
+.home-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.home-hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px 0 48px;
+}
+.overline {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .16em;
+  color: var(--fg-3);
+}
+.hero-num { margin: 10px 0 8px; font-size: clamp(128px, 38vmin, 232px); color: var(--fg); }
+.hero-cap { font-size: 16px; line-height: 1.55; color: var(--fg-2); }
+/* 默认训练的大数字可以改：双击左边的数字设置每组几个，点右边的「/ 15」改总组数 */
+.hero-num.is-editable .dcol { cursor: pointer; transform-origin: 50% 100%; }
+.hero-num.is-editable .num-tail { cursor: pointer; }
+@media (hover: hover) {
+  .hero-num.is-editable .num-tail:hover { color: var(--fg-2); }
+}
+.hero-edit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 0 14px;
+  padding: 8px 10px 8px 18px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.hero-edit[hidden] { display: none; }
+.hero-edit > span { font-size: 14px; color: var(--fg-2); white-space: nowrap; }
+.hero-edit input {
+  width: 84px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  text-align: center;
+}
+.hero-edit input::-webkit-outer-spin-button,
+.hero-edit input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.hero-edit input::placeholder { font-weight: 500; color: var(--fg-3); }
+/* 填的每组次数飞进左边那个 0 里时用的那个数字 */
+.hero-merge { position: fixed; z-index: 60; pointer-events: none; }
+.hero-merge > span {
+  display: block;
+  transform: translate(-50%, -50%);
+  color: #bdf34b;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+}
+.home-cta { margin-top: 30px; }
+.quiet-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+.quiet-sep { width: 3px; height: 3px; border-radius: 50%; background: var(--fg-3); }
+.home-lower { flex: none; padding-bottom: calc(6px + var(--safe-b)); }
+.sec-title {
+  padding: 20px 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .16em;
+  color: var(--fg-3);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.row:first-child { border-top: 0; }
+.row-main { flex: 1; min-width: 0; padding-right: 8px; }
+.row-title { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.row-sub {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg-3);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.row-sub b { font-weight: 500; color: var(--fg-2); }
+.footnote { padding: 16px 0 8px; font-size: 12px; line-height: 1.6; color: var(--fg-3); }
+
+/* ============================================================
+   视图二：正在训练
+   ============================================================ */
+.view-train {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 var(--pad-x) calc(14px + var(--safe-b));
+}
+.stage-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 3.2vh, 30px);
+  padding: 8px 0;
+}
+.stage-info > * { max-width: 100%; }
+.big { font-size: clamp(96px, min(48vmin, 25vh), 264px); color: var(--fg); }
+
+.caption {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-size: 15px;
+  letter-spacing: .01em;
+  color: var(--fg-3);
+}
+.caption .roll { margin: 0 4px; font-size: 17px; }
+.caption-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--fg-3); align-self: center; }
+
+/* 进度条：一段 = 一组，按动作分组 */
+.ticks { display: flex; align-items: flex-start; width: 100%; gap: var(--ggap, 18px); }
+.ticks[data-density="1"] { --gap: clamp(4px, 1.2vw, 6px); --ggap: 18px; }
+.ticks[data-density="2"] { --gap: 4px; --ggap: 10px; }
+.ticks[data-density="3"] { --gap: 2px; --ggap: 6px; }
+.tgroup { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.tbar { display: flex; gap: var(--gap, 5px); width: 100%; }
+.tick {
+  flex: 1 1 0;
+  min-width: 3px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--tick);
+  transform-origin: 50% 50%;
+}
+.tick.is-next { background: var(--tick-next); }
+.tick.is-done { background: var(--acc); }
+.tlabel {
+  max-width: 100%;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--fg-3);
+  white-space: nowrap;
+  transition: color .3s ease-out;
+}
+.tlabel > span {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+/* 做完的动作：一条细线从左往右划过名字（线的伸缩由 Framer Motion 驱动） */
+.strike {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  margin-top: -.5px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+.tlabel.is-cur { color: var(--fg); font-weight: 600; }
+.tlabel.is-done .strike { transform: scaleX(1); }
+
+/* 当前动作（内容的淡出淡入由 Framer Motion 驱动） */
+.exercise { display: flex; flex-direction: column; align-items: center; max-width: 100%; text-align: center; }
+.ex-body { display: flex; flex-direction: column; align-items: center; max-width: 100%; }
+.ex-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .22em;
+  text-indent: .22em;
+  color: var(--fg-3);
+}
+.ex-name {
+  margin-top: 4px;
+  max-width: 100%;
+  font-size: clamp(28px, 7vw, 38px);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ex-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--fg-3);
+}
+.ex-meta .roll, .ex-meta .n { font-size: 17px; font-weight: 600; color: var(--fg); }
+.ex-meta .n { margin-left: 1px; }
+.meta-sep { width: 1px; height: 11px; margin: 0 9px; align-self: center; background: var(--line-2); }
+.ex-next { margin-top: 8px; font-size: 13px; color: var(--fg-3); }
+.ex-next.is-blank { visibility: hidden; }
+.ex-next b { margin-left: 4px; font-weight: 500; color: var(--fg-2); }
+
+.controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+.tap {
+  width: 100%;
+  height: clamp(88px, 12.5vh, 108px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--r-xl);
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-size: clamp(18px, 2vw, 20px);
+  font-weight: 600;
+  letter-spacing: .06em;
+  transition: background-color .15s ease-out;
+}
+.tap .ic { opacity: .42; }
+.tap:active { background: var(--acc-press); }
+.undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 48px;
+  padding: 0 18px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg-2);
+  transition: color .18s ease-out;
+}
+.undo:disabled { opacity: .3; pointer-events: none; }
+@media (hover: hover) {
+  .tap:hover { background: var(--acc-hover); }
+  .undo:hover { color: var(--fg); }
+}
+.kbd-hint {
+  display: none;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 0 2px;
+  font-size: 12px;
+  letter-spacing: .02em;
+  color: var(--fg-3);
+}
+.kbd-hint span { display: inline-flex; align-items: center; gap: 8px; }
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--fill);
+  font: 500 11px/1 var(--font);
+  color: var(--fg-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .kbd-hint { display: flex; }
+}
+
+/* 手机横屏 / 很矮的窗口：左右分栏 */
+@media (max-height: 540px) and (orientation: landscape) {
+  .stage {
+    flex-direction: row;
+    align-items: center;
+    gap: clamp(24px, 5vw, 56px);
+    max-width: 980px;
+    padding-top: 2px;
+    padding-bottom: 6px;
+  }
+  .stage-info { flex: 1 1 58%; gap: 8px; padding: 4px 0; }
+  .controls { flex: 1 1 42%; }
+  .big { font-size: clamp(72px, 24vh, 130px); }
+  .ex-name { font-size: 26px; }
+  .ex-label { display: none; }
+  .tap { height: clamp(76px, 24vh, 104px); }
+}
+/* 特别矮的横屏（如 320px 高）：再收紧一档 */
+@media (max-height: 380px) and (orientation: landscape) {
+  .stage-info { gap: 6px; }
+  .ex-next, .tlabel { display: none; }
+}
+
+/* ============================================================
+   视图三：训练完成
+   ============================================================ */
+.done-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 8px var(--pad-x) calc(24px + var(--safe-b));
+}
+.done-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  text-align: center;
+}
+.badge { width: 84px; height: 84px; margin-bottom: 26px; }
+.badge circle, .badge path { fill: none; stroke: var(--acc); stroke-linecap: round; stroke-linejoin: round; }
+/* 圆环与对勾初始不显示，入场时由 Framer Motion 把描边“画”出来。
+   虚线的空段给得足够长（1000），图案在整条路径内不会重复出现；初始偏移比实段多几像素，
+   圆头端点就不会在起笔处露出小圆点 */
+.badge circle {
+  stroke-width: 2;
+  stroke-dasharray: 208 1000;
+  stroke-dashoffset: 212;
+  transform: rotate(-90deg);
+  transform-origin: 36px 36px;
+}
+.badge path { stroke-width: 2.8; stroke-dasharray: 41 1000; stroke-dashoffset: 44; }
+.kicker {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .3em;
+  text-indent: .3em;
+  color: var(--fg-2);
+}
+.done-num { font-size: clamp(104px, min(34vmin, 22vh), 200px); color: var(--fg); }
+.done-title { margin-top: 10px; font-size: 22px; font-weight: 600; letter-spacing: .06em; text-indent: .06em; }
+.done-meta { margin-top: 4px; font-size: 14px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.done-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(260px, 80vw);
+  margin-top: 26px;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.done-list li { display: flex; justify-content: space-between; gap: 36px; font-variant-numeric: tabular-nums; }
+.done-list li i { font-style: normal; font-weight: 500; color: var(--fg); }
+.done-cta {
+  width: 100%;
+  max-width: 400px;
+  margin-top: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.done-cta .btn { margin-bottom: 6px; }
+
+/* ============================================================
+   自定义计划
+   ============================================================ */
+.plan-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 4px 20px 16px;
+}
+.ex-row { padding: 18px 0 20px; border-bottom: 1px solid var(--line); }
+.ex-line1 { display: flex; align-items: center; gap: 4px; }
+.input {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  font-size: 17px;
+  outline: none;
+  caret-color: var(--acc);
+  transition: background-color .2s ease-out, box-shadow .2s ease-out;
+}
+.input:focus { background: rgba(255, 255, 255, .09); box-shadow: 0 0 0 3px rgba(189, 243, 75, .3); }
+.input::placeholder { color: var(--fg-3); }
+.ex-name-input { flex: 1; min-width: 0; font-weight: 500; }
+.mini {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fg-2);
+  transition: background-color .18s ease-out, color .18s ease-out;
+}
+.mini:disabled { opacity: .2; pointer-events: none; }
+.ex-line2 { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.field {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 14px 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  transition: background-color .2s ease-out, box-shadow .2s ease-out;
+}
+.field:focus-within { background: rgba(255, 255, 255, .09); box-shadow: 0 0 0 3px rgba(189, 243, 75, .3); }
+.field input {
+  width: 64px;
+  height: 100%;
+  border: 0;
+  background: none;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  caret-color: var(--acc);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.field input::-webkit-outer-spin-button,
+.field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.field input::placeholder { font-weight: 500; color: var(--fg-3); }
+.field span { font-size: 13px; color: var(--fg-3); white-space: nowrap; }
+.times { font-size: 14px; color: var(--fg-3); }
+.add {
+  width: 100%;
+  height: 50px;
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg-2);
+  transition: background-color .18s ease-out, color .18s ease-out;
+}
+.add:active { background: var(--fill-2); }
+.add:disabled { opacity: .32; pointer-events: none; }
+.plan-foot {
+  flex: none;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px 20px calc(14px + var(--safe-b));
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.plan-sum { padding-bottom: 10px; font-size: 14px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.plan-sum b { font-weight: 500; color: var(--fg-2); }
+.plan-foot .btn { width: 100%; }
+@media (hover: hover) {
+  .mini:hover { background: var(--fill); color: var(--fg); }
+  .mini.is-del:hover { color: #ff8f8f; }
+  .add:hover { background: var(--fill-2); color: var(--fg); }
+}
+
+/* ============================================================
+   提示与确认
+   ============================================================ */
+.layer { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+#toastLayer {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: calc(var(--safe-t) + 62px) 16px 0;
+}
+.toast {
+  max-width: 100%;
+  padding: 9px 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dialog-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, .6);
+  pointer-events: auto;
+}
+.dialog {
+  width: 100%;
+  max-width: 380px;
+  padding: 26px 24px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.dialog h2 { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.dialog p { margin-top: 6px; font-size: 15px; line-height: 1.55; color: var(--fg-2); }
+.dialog-actions { display: flex; gap: 10px; margin-top: 24px; }
+.dialog-actions .btn { flex: 1; height: 50px; padding: 0 12px; font-size: 16px; }
+@media (max-width: 520px) {
+  .dialog-layer { align-items: flex-end; padding: 12px 12px calc(12px + var(--safe-b)); }
+  .dialog { max-width: none; border-radius: 28px; }
+}
+
+/* 尊重“减少动态效果”系统设置：脚本里的 Framer Motion 动画会整体跳过，这里关掉剩余的颜色过渡 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .001ms !important; transition-delay: 0ms !important; }
+}
+
+/* ============================================================
+   内嵌字体：Inter 的两个子集（SIL Open Font License 1.1）
+   Copyright 2016 The Inter Project Authors · https://github.com/rsms/inter · https://openfontlicense.org
+   正文用小字号光学切面，大数字用显示光学切面；文件缺失或加载失败时自动回退到系统字体
+   ============================================================ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: block;
+  src: url(data:font/woff2;base64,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) format("woff2");
+}
+@font-face {
+  font-family: "Inter Display";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: block;
+  src: url(data:font/woff2;base64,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) format("woff2");
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ========== 视图一：训练准备 ========== -->
+  <section class="view view-home" id="view-home" aria-label="训练准备">
+    <header class="topbar" data-in="fade">
+      <div class="brand"><i class="brand-dot" aria-hidden="true"></i>SETS</div>
+      <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
+        <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        <svg class="ic ic-compress" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+      </button>
+    </header>
+
+    <div class="home-scroll scroll">
+      <div class="home-main">
+        <div class="home-hero">
+          <p class="overline" id="homeTagline" data-in="rise" data-delay="0">默认训练</p>
+          <div class="hero-num" id="homeNum" role="img" data-in="rise" data-delay="45"></div>
+          <p class="hero-cap" id="homeCap" data-in="rise" data-delay="95">做完一组，点一下。</p>
+          <div class="hero-edit" id="homeEdit" hidden>
+            <span id="homeEditLabel">每组几个</span>
+            <input id="homeEditInput" type="number" inputMode="numeric" placeholder="不限" aria-labelledby="homeEditLabel">
+            <button class="pill" id="homeEditOk" type="button" data-press="0.95">确定</button>
+            <button class="linkbtn" id="homeEditClear" type="button" data-press="0.96" hidden>不设计数</button>
+          </div>
+          <div class="home-cta" data-in="rise" data-delay="145">
+            <button class="btn btn-primary" id="homePrimary" type="button" data-press="0.965">
+              <span id="homePrimaryText">开始训练</span>
+              <svg class="ic ic-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+            <div class="quiet-links" id="homeLinks" hidden>
+              <button class="linkbtn" id="homeRestart" type="button" data-press="0.96">重新开始</button>
+              <span class="quiet-sep" aria-hidden="true"></span>
+              <button class="linkbtn" id="homeAbandon" type="button" data-press="0.96">放弃这次训练</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-lower" data-in="fade" data-delay="215">
+      <!-- AI 健身镜入口：摄像头 + 本地识别，自动数次数。由 mirror.js 接管，和下面的手动计数器互不影响 -->
+      <div class="row row-mirror" id="mirrorRow">
+        <div class="row-main">
+          <div class="row-title">AI 健身镜</div>
+          <div class="row-sub" id="mirrorHomeSub">对着摄像头做动作，自动数次数（需要先启动本地服务）</div>
+        </div>
+        <button class="pill pill-mirror" id="mirrorOpen" type="button" data-press="0.95">打开健身镜</button>
+      </div>
+          <div id="homeAlt" hidden>
+            <div class="sec-title">开始新的训练</div>
+            <div class="row">
+              <div class="row-main">
+                <div class="row-title">默认计数</div>
+                <div class="row-sub" id="defaultSub"></div>
+              </div>
+              <button class="pill" id="defaultAction" type="button" data-press="0.95">开始</button>
+            </div>
+          </div>
+          <div class="row" id="planRow">
+            <div class="row-main">
+              <div class="row-title">自定义计划</div>
+              <div class="row-sub" id="planSub"></div>
+            </div>
+            <button class="linkbtn" id="planEdit" type="button" data-press="0.96">编辑</button>
+            <button class="pill" id="planAction" type="button" data-press="0.95">创建</button>
+          </div>
+          <p class="footnote">进度自动保存在本机浏览器，刷新或误关都不会丢。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 视图二：正在训练 ========== -->
+  <section class="view view-train" id="view-train" aria-label="正在训练" hidden>
+    <header class="topbar" data-in="fade">
+      <button class="iconbtn" id="trainBack" type="button" data-press="0.86" aria-label="返回主页" title="返回主页（进度会保留）">
+        <svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
+        <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        <svg class="ic ic-compress" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+      </button>
+    </header>
+
+    <div class="stage scroll">
+      <div class="stage-info">
+        <div class="big" id="big" role="img" data-in="rise" data-delay="0"></div>
+        <p class="caption" data-in="rise" data-delay="45">
+          <span>已完成<b class="roll" id="capDone"></b>组</span>
+          <i class="caption-dot" aria-hidden="true"></i>
+          <span>剩余<b class="roll" id="capLeft"></b>组</span>
+        </p>
+        <div class="ticks" id="ticks" aria-hidden="true" data-in="rise" data-delay="90"></div>
+        <div class="exercise" id="exercise" hidden data-in="rise" data-delay="135">
+          <div class="ex-body" id="exBody">
+            <div class="ex-label">当前动作</div>
+            <div class="ex-name" id="exName"></div>
+            <div class="ex-meta" id="exMeta"></div>
+            <div class="ex-next" id="exNext"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls" data-in="rise" data-delay="170">
+        <button class="tap" id="tapBtn" type="button" data-press="0.968">
+          <span id="tapLabel">完成一组</span>
+          <svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button class="undo" id="undoBtn" type="button" data-press="0.95" disabled>
+          <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          撤销上一步
+        </button>
+        <p class="kbd-hint" aria-hidden="true"><span><kbd>空格</kbd>完成一组</span><span><kbd id="kbdUndo">Ctrl Z</kbd>撤销</span></p>
+      </div>
+    </div>
+    <p class="sr-only" id="live" aria-live="polite"></p>
+  </section>
+
+  <!-- ========== 视图三：训练完成 ========== -->
+  <section class="view view-done" id="view-done" aria-label="训练完成" hidden>
+    <header class="topbar" data-in="fade">
+      <div class="brand"><i class="brand-dot" aria-hidden="true"></i>SETS</div>
+      <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
+        <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        <svg class="ic ic-compress" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+      </button>
+    </header>
+
+    <div class="done-scroll scroll">
+      <div class="done-body">
+        <svg class="badge" viewBox="0 0 72 72" aria-hidden="true" data-in="fade" data-delay="0">
+          <circle cx="36" cy="36" r="33"/>
+          <path d="M23 37.5l9 9L50 27"/>
+        </svg>
+        <p class="kicker" data-in="rise" data-delay="120">TRAINING COMPLETED</p>
+        <div class="done-num" id="doneNum" role="img" data-in="rise" data-delay="170"></div>
+        <p class="done-title" data-in="rise" data-delay="215">全部完成</p>
+        <p class="done-meta" id="doneMeta" data-in="rise" data-delay="245"></p>
+        <ul class="done-list" id="doneList"></ul>
+        <div class="done-cta" data-in="rise" data-delay="340">
+          <button class="btn btn-primary" id="againBtn" type="button" data-press="0.965">再来一次</button>
+          <button class="linkbtn" id="doneHomeBtn" type="button" data-press="0.96">返回主页</button>
+          <button class="linkbtn" id="doneUndoBtn" type="button" data-press="0.96">误触了？撤销上一步</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 自定义计划 ========== -->
+  <section class="view view-plan" id="view-plan" aria-label="自定义计划" hidden>
+    <header class="topbar" data-in="fade">
+      <button class="iconbtn" id="planBack" type="button" data-press="0.86" aria-label="返回" title="返回（修改会自动保存）">
+        <svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="topbar-title">自定义计划</div>
+      <span class="iconbtn-spacer" aria-hidden="true"></span>
+    </header>
+
+    <div class="plan-scroll scroll">
+      <ul class="ex-list" id="exList"></ul>
+      <button class="add" id="addBtn" type="button" data-press="0.985" data-in="rise" data-delay="200">
+        <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        添加动作
+      </button>
+    </div>
+
+    <div class="plan-foot" data-in="fade" data-delay="200">
+      <p class="plan-sum" id="planSum"></p>
+      <button class="btn btn-primary" id="planStart" type="button" data-press="0.965">
+        <span>开始训练</span>
+        <svg class="ic ic-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- ========== AI 健身镜（由 mirror.js 驱动；动作识别和计数都在本地 Python 后端） ========== -->
+  <section class="view view-mirror" id="view-mirror" aria-label="AI 健身镜" hidden>
+    <header class="topbar">
+      <button class="iconbtn" id="mirrorClose" type="button" data-press="0.86" aria-label="关闭健身镜" title="关闭健身镜">
+        <svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="topbar-title">AI 健身镜</div>
+      <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
+        <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        <svg class="ic ic-compress" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+      </button>
+    </header>
+
+    <div class="mirror-stage scroll">
+      <div class="mirror-video" id="mirrorVideoBox">
+        <video id="mirrorVideo" playsinline muted autoplay></video>
+        <canvas id="mirrorOverlay"></canvas>
+        <div class="mirror-placeholder" id="mirrorPlaceholder">摄像头还没打开</div>
+        <!-- 计数器分三层：外层定位，中层飞行和缩放，内层滚动数字。健身镜打开期间一直在，不随选动作、换组而重建 -->
+        <div class="mirror-count-anchor" id="mirrorCount" role="img" aria-live="polite" hidden>
+          <div class="mirror-count" id="mirrorCountInner">
+            <div class="mirror-ratio mirror-reps"><span id="mirrorCountValue"></span><span class="mirror-slash" aria-hidden="true">/</span><span class="mirror-target" id="mirrorCountTarget">—</span></div>
+            <div class="mirror-ratio mirror-sets" id="mirrorSetRow"><span id="mirrorSetValue"></span><span class="mirror-slash" aria-hidden="true">/</span><span class="mirror-target" id="mirrorSetTotal">—</span></div>
+          </div>
+        </div>
+        <div class="mirror-status" id="mirrorStatus"></div>
+        <pre class="mirror-debug" id="mirrorDebug" aria-hidden="true"></pre>
+        <button class="mirror-debug-toggle" id="mirrorDebugToggle" type="button">调试信息</button>
+      </div>
+    </div>
+
+    <div class="mirror-controls">
+      <div class="mirror-exercises" role="radiogroup" aria-label="选择动作">
+        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="lateral_raise">哑铃侧平举</button>
+        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="shoulder_press">哑铃推肩</button>
+      </div>
+      <div class="mirror-buttons">
+        <button class="btn btn-primary" id="mirrorPrimary" type="button" data-press="0.965" disabled>开始自动计数</button>
+        <button class="linkbtn" id="mirrorEnd" type="button" data-press="0.96" hidden>结束训练</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="layer" id="toastLayer" role="status" aria-live="polite"></div>
+
+<div class="layer dialog-layer" id="dialogLayer" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgBody">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgBody"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-tint" id="dlgCancel" type="button" data-press="0.965">取消</button>
+      <button class="btn btn-primary" id="dlgOk" type="button" data-press="0.965"></button>
+    </div>
+  </div>
+</div>
+
+<datalist id="ex-suggestions">
+  <option value="俯卧撑"></option>
+  <option value="深蹲"></option>
+  <option value="仰卧起坐"></option>
+  <option value="引体向上"></option>
+  <option value="卷腹"></option>
+  <option value="平板支撑"></option>
+  <option value="弓步蹲"></option>
+  <option value="臀桥"></option>
+  <option value="卧推"></option>
+  <option value="硬拉"></option>
+  <option value="双杠臂屈伸"></option>
+  <option value="深蹲跳"></option>
+  <option value="开合跳"></option>
+  <option value="波比跳"></option>
+  <option value="登山跑"></option>
+  <option value="俄罗斯转体"></option>
+  <option value="提踵"></option>
+  <option value="超人式"></option>
+</datalist>
+
+<!--
+  Framer Motion（原生 DOM 引擎，framer-motion/dom）· The MIT License · Copyright (c) 2018 Framer B.V.
+  https://github.com/motiondivision/motion · 已打包内嵌，离线、双击打开本地文件同样可用
+-->
+<script>
+var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescriptor;var Vo=Object.getOwnPropertyNames;var Eo=Object.prototype.hasOwnProperty;var Do=(e,t)=>{for(var r in t)Pr(e,r,{get:t[r],enumerable:!0})},wo=(e,t,r,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of Vo(t))!Eo.call(e,i)&&i!==r&&Pr(e,i,{get:()=>t[i],enumerable:!(n=Mo(t,i))||n.enumerable});return e};var Oo=e=>wo(Pr({},"__esModule",{value:!0}),e);var ba={};Do(ba,{animate:()=>Dn,initPrefersReducedMotion:()=>Mn,prefersReducedMotion:()=>ue,spring:()=>At,stagger:()=>Vn});function Rr(e,t){e.indexOf(t)===-1&&e.push(t)}function St(e,t){let r=e.indexOf(t);r>-1&&e.splice(r,1)}var et=(e,t,r)=>r>t?t:r<e?e:r;var X={};var xe=e=>/^-?(?:\d+(?:\.\d+)?|\.\d+)$/u.test(e);var Bt=e=>typeof e=="object"&&e!==null;var ye=e=>/^0[^.\s]+$/u.test(e);function Cr(e){let t;return()=>(t===void 0&&(t=e()),t)}var mt=e=>e;var Kt=(...e)=>e.reduce((t,r)=>n=>r(t(n)));var dt=(e,t,r)=>{let n=t-e;return n?(r-e)/n:1};var qt=class{constructor(){this.subscriptions=[]}add(t){return Rr(this.subscriptions,t),()=>this.remove(t)}remove(t){St(this.subscriptions,t)}notify(t,r,n){let i=this.subscriptions.length;if(i)if(i===1)this.subscriptions[0](t,r,n);else for(let o=0;o<i;o++){let s=this.subscriptions[o];s&&s(t,r,n)}}getSize(){return this.subscriptions.length}clear(){this.subscriptions.length=0}};var J=e=>e*1e3,Z=e=>e/1e3;var be=(e,t)=>t?e*(1e3/t):0;var Rn=(e,t,r)=>{let n=t-e;return((r-e)%n+n)%n+e};var Fr=(e,t,r)=>e*(3*(1-e)*((1-e)*t+e*r)+e*e);function Ot(e,t,r,n){return e===t&&r===n?mt:i=>{let o=0,s=1,a=i;for(let c=0;;c++){a>=o&&a<=s||(a=(o+s)/2);let l=Fr(a,e,r)-i;if(l*l<1e-28||c===40)break;l>0?s=a:o=a,a-=l*1e-7/(Fr(a+1e-7,e,r)-i-l)}return Fr(a,t,n)}}var qe=e=>t=>t<=.5?e(2*t)/2:(2-e(2*(1-t)))/2;var Gt=e=>t=>1-e(1-t);var Ye=Ot(.33,1.53,.69,.99),Yt=Gt(Ye),Te=qe(Yt);var Se=e=>e>=1?1:(e*=2)<1?.5*Yt(e):.5*(2-Math.pow(2,-10*(e-1)));var ve=e=>1-Math.sin(Math.acos(e)),Ir=Gt(ve),Ae=qe(ve);var Nr=Ot(.42,0,1,1),kr=Ot(0,0,.58,1),Xt=Ot(.42,0,.58,1);var Lt=e=>Array.isArray(e)&&typeof e[0]!="number";function Me(e,t){return Lt(e)?e[Rn(0,e.length,t)]:e}var Wt=e=>Array.isArray(e)&&typeof e[0]=="number";var Po={linear:mt,easeIn:Nr,easeInOut:Xt,easeOut:kr,circIn:ve,circInOut:Ae,circOut:Ir,backIn:Yt,backInOut:Te,backOut:Ye,anticipate:Se},Ro=e=>typeof e=="string",Pt=e=>{if(Wt(e)){let[t,r,n,i]=e;return Ot(t,r,n,i)}else if(Ro(e))return Po[e];return e};var rt={delta:0,timestamp:0,isProcessing:!1};var Xe;function Co(){Xe=void 0}var j={now:()=>(Xe===void 0&&j.set(rt.isProcessing||X.useManualTiming?rt.timestamp:performance.now()),Xe),set:e=>{Xe=e,queueMicrotask(Co)}};var gt=e=>Math.round(e*1e5)/1e5;var Fo=e=>t=>typeof t=="string"&&t.startsWith(e);var Io=Fo("var(--"),Zt=e=>Io(e)?No.test(e.split("/*")[0].trim()):!1,No=/var\(--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)$/iu;function Ze(e){return typeof e!="string"?!1:e.split("/*")[0].includes("var(--")}var xt={test:e=>typeof e=="number",parse:parseFloat,transform:e=>e},vt={...xt,transform:e=>et(0,1,e)},Ve={...xt,default:1};var Ht=/-?(?:\d+(?:\.\d+)?|\.\d+)/gu;function Cn(e){return e==null}var Fn=/^(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\))$/iu;var Jt=(e,t)=>r=>!!(typeof r=="string"&&Fn.test(r)&&r.startsWith(e)||t&&!Cn(r)&&Object.prototype.hasOwnProperty.call(r,t)),He=(e,t,r)=>n=>{if(typeof n!="string")return n;let[i,o,s,a]=n.match(Ht);return{[e]:parseFloat(i),[t]:parseFloat(o),[r]:parseFloat(s),alpha:a!==void 0?parseFloat(a):1}};var ko=e=>et(0,255,e),Br={...xt,transform:e=>Math.round(ko(e))},yt={test:Jt("rgb","red"),parse:He("red","green","blue"),transform:({red:e,green:t,blue:r,alpha:n=1})=>"rgba("+Br.transform(e)+", "+Br.transform(t)+", "+Br.transform(r)+", "+gt(vt.transform(n))+")"};var Je=(e,t,r)=>{let n=e.substring(1+t*r,1+(t+1)*r);return r>1?n:n+n};function Bo(e){let t=e.length>5?2:1,r=Je(e,3,t);return{red:parseInt(Je(e,0,t),16),green:parseInt(Je(e,1,t),16),blue:parseInt(Je(e,2,t),16),alpha:r?parseInt(r,16)/255:1}}var Ee={test:Jt("#"),parse:Bo,transform:yt.transform};var De=e=>({test:t=>typeof t=="string"&&t.endsWith(e)&&t.split(" ").length===1,parse:parseFloat,transform:t=>`${t}${e}`}),ut=De("deg"),Rt=De("%"),T=De("px"),In=De("vh"),Nn=De("vw"),Kr={...Rt,parse:e=>Rt.parse(e)/100,transform:e=>Rt.transform(e*100)};var Ct={test:Jt("hsl","hue"),parse:He("hue","saturation","lightness"),transform:({hue:e,saturation:t,lightness:r,alpha:n=1})=>"hsla("+Math.round(e)+", "+Rt.transform(gt(t))+", "+Rt.transform(gt(r))+", "+gt(vt.transform(n))+")"};var q={test:e=>yt.test(e)||Ee.test(e)||Ct.test(e),parse:e=>yt.test(e)?yt.parse(e):Ct.test(e)?Ct.parse(e):Ee.parse(e),transform:e=>typeof e=="string"?e:e.hasOwnProperty("red")?yt.transform(e):Ct.transform(e),getAnimatableNone:e=>{let t=q.parse(e);return t.alpha=0,q.transform(t)}};var kn=/(?:#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\))/giu;var Kn=new RegExp(Ht.source),Gn=new RegExp(kn.source,"i");function Ko(e){return isNaN(e)&&typeof e=="string"&&(Kn.test(e)||Gn.test(e))}var Ln="number",Wn="color",Go="var",Lo="var(",Bn="${}",Wo=/var\s*\(\s*--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)|#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\)|-?(?:\d+(?:\.\d+)?|\.\d+)(?![a-z]*\()/giu;function _n(e){let t=e.toString();return Kn.test(t)||Gn.test(t)}function Qt(e){let t=e.toString(),r=[],n={color:[],number:[],var:[]},i=[],o=0,a=t.replace(Wo,c=>(q.test(c)?(n.color.push(o),i.push(Wn),r.push(q.parse(c))):c.startsWith(Lo)?(n.var.push(o),i.push(Go),r.push(c)):(n.number.push(o),i.push(Ln),r.push(parseFloat(c))),++o,Bn)).split(Bn);return{values:r,split:a,indexes:n,types:i}}function _o(e){return Qt(e).values}function Qe({split:e,types:t}){let r=e.length;return n=>{let i="";for(let o=0;o<r;o++)if(i+=e[o],n[o]!==void 0){let s=t[o];s===Ln?i+=gt(n[o]):s===Wn?i+=q.transform(n[o]):i+=n[o]}return i}}function jo(e){return Qe(Qt(e))}var zo=e=>typeof e=="number"?0:q.test(e)?q.getAnimatableNone(e):e,$o=(e,t)=>typeof e=="number"?t!=null&&t.trim().endsWith("/")?e:0:zo(e);function Uo(e){let t=Qt(e);return Qe(t)(t.values.map((n,i)=>$o(n,t.split[i])))}var at={test:Ko,parse:_o,createTransformer:jo,getAnimatableNone:Uo};function Gr(e,t,r){return r<0&&(r+=1),r>1&&(r-=1),r<1/6?e+(t-e)*6*r:r<1/2?t:r<2/3?e+(t-e)*(2/3-r)*6:e}function jn({hue:e,saturation:t,lightness:r,alpha:n}){e/=360,t/=100,r/=100;let i=0,o=0,s=0;if(!t)i=o=s=r;else{let a=r<.5?r*(1+t):r+t-r*t,c=2*r-a;i=Gr(c,a,e+1/3),o=Gr(c,a,e),s=Gr(c,a,e-1/3)}return{red:Math.round(i*255),green:Math.round(o*255),blue:Math.round(s*255),alpha:n}}function te(e,t){return r=>r>0?t:e}var it=(e,t,r)=>e+(t-e)*r;var Lr=(e,t,r)=>{let n=e*e,i=r*(t*t-n)+n;return i<0?0:Math.sqrt(i)},qo=[Ee,yt,Ct],Yo=e=>qo.find(t=>t.test(e));function zn(e){let t=Yo(e);if(!t)return!1;let r=t.parse(e);return t===Ct&&(r=jn(r)),r}var Wr=(e,t)=>{let r=zn(e),n=zn(t);if(!r||!n)return te(e,t);let i={...r};return o=>(i.red=Lr(r.red,n.red,o),i.green=Lr(r.green,n.green,o),i.blue=Lr(r.blue,n.blue,o),i.alpha=it(r.alpha,n.alpha,o),yt.transform(i))};var tr=new Set(["none","hidden"]);function $n(e,t){return tr.has(e)?r=>r<=0?e:t:r=>r>=1?t:e}function Xo(e,t){return r=>it(e,t,r)}function er(e){return typeof e=="number"?Xo:typeof e=="string"?Zt(e)?te:q.test(e)?Wr:Jo:Array.isArray(e)?Un:typeof e=="object"?q.test(e)?Wr:Zo:te}function Un(e,t){let r=[...e],n=r.length,i=e.map((o,s)=>er(o)(o,t[s]));return o=>{for(let s=0;s<n;s++)r[s]=i[s](o);return r}}function Zo(e,t){let r={...e,...t},n={};for(let i in r)e[i]!==void 0&&t[i]!==void 0&&(n[i]=er(e[i])(e[i],t[i]));return i=>{for(let o in n)r[o]=n[o](i);return r}}function Ho(e,t){var i;let r=[],n={color:0,var:0,number:0};for(let o=0;o<t.values.length;o++){let s=t.types[o],a=e.indexes[s][n[s]],c=(i=e.values[a])!=null?i:0;r[o]=c,n[s]++}return r}var Jo=(e,t)=>{let r=Qt(e),n=Qt(t);return r.indexes.var.length===n.indexes.var.length&&r.indexes.color.length===n.indexes.color.length&&r.indexes.number.length>=n.indexes.number.length?tr.has(e)&&!n.values.length||tr.has(t)&&!r.values.length?$n(e,t):Kt(Un(Ho(r,n),n.values),Qe(n)):te(e,t)};var qn=/^(-?(?:\d+(?:\.\d*)?|\.\d+))([a-z%]*)$/iu;function Qo(e,t){let r=qn.exec(e);if(!r)return;let n=qn.exec(t);if(!n||r[2]!==n[2])return;let i=r[2],o=parseFloat(r[1]),s=parseFloat(n[1]);return a=>gt(it(o,s,a))+i}function ee(e,t,r){if(typeof e=="number"&&typeof t=="number"&&typeof r=="number")return it(e,t,r);if(typeof e=="string"&&typeof t=="string"){let i=Qo(e,t);if(i)return i}return er(e)(e,t)}var we=["setup","read","resolveKeyframes","preUpdate","update","preRender","render","postRender"];function Yn(e){let t=new Set,r=new Set,n=!1,i=!1,o,s=new Set,a={delta:0,timestamp:0,isProcessing:!1};function c(f){s.has(f)&&(r.add(f),e()),(o=f)(a)}let l={schedule:(f,m=!1,u=!1)=>{let x=u&&n,A=x?t:r;return m&&s.add(f),x&&f!==o&&A.delete(f),A.add(f),f},cancel:f=>{r.delete(f),s.delete(f)},process:f=>{if(a=f,n){i=!0;return}n=!0;let m=t;t=r,r=m,t.forEach(c),t.clear(),o=void 0,n=!1,i&&(i=!1,l.process(f))}};return l}var ts=40;function Xn(e,t,r={delta:0,timestamp:0,isProcessing:!1}){let n=!1,i=!0,o=()=>n=!0,s=we.reduce((V,w)=>(V[w]=Yn(o),V),{}),{setup:a,read:c,resolveKeyframes:l,preUpdate:f,update:m,preRender:u,render:x,postRender:A}=s,S=()=>{let V=X.useManualTiming,w=V?r.timestamp:performance.now();n=!1,V||(r.delta=i?1e3/60:Math.max(Math.min(w-r.timestamp,ts),1)),r.timestamp=w,r.isProcessing=!0,a.process(r),c.process(r),l.process(r),f.process(r),m.process(r),u.process(r),x.process(r),A.process(r),r.isProcessing=!1,n&&t&&(i=!1,e(S))},b=()=>{n=!0,i=!0,r.isProcessing||e(S)};return{schedule:we.reduce((V,w)=>{let B=s[w];return V[w]=(N,g=!1,v=!1)=>(n||b(),B.schedule(N,g,v)),V},{}),cancel:V=>{for(let w=0;w<we.length;w++)s[we[w]].cancel(V)},state:r,steps:s}}var{schedule:H,cancel:Zn,steps:tl}=Xn(typeof requestAnimationFrame!="undefined"?requestAnimationFrame:mt,!0,rt);var Oe=e=>{let t=({timestamp:r})=>e(r);return{start:(r=!0)=>H.update(t,r),stop:()=>Zn(t),now:()=>rt.isProcessing?rt.timestamp:j.now()}};var rr=(e,t,r=10)=>{let n="",i=Math.max(Math.round(t/r),2);for(let o=0;o<i;o++)n+=Math.round(e(o/(i-1))*1e4)/1e4+", ";return`linear(${n.substring(0,n.length-2)})`};function re(e,t=50,r=2e4,n){let i=0,o=e.next(i);for(n==null||n.push(o.value);!o.done&&i<r;)i+=t,o=e.next(i),n==null||n.push(o.value);return i>=r?1/0:i}function Pe(e,t=100,r){let{keyframes:n,velocity:i}=e,o=n&&n[n.length-1]-n[0],s=r({...e,velocity:i&&o?i*t/o:i,keyframes:[0,t]}),a=Math.min(re(s),2e4);return{type:"keyframes",ease:c=>s.next(a*c).value/t,duration:Z(a)}}var Hn=100,Jn=10,es=1,rs=800,ei=.3,ns=.3,is=.01,os=2,ss=.005,as=.5,fs=.01,cs=10,Qn=.05,ri=e=>e<0?1/Math.max(1+e,Qn):Math.max(1-e,Qn);function ni(e,t){if(!(e>1))return 1;let r=Math.sqrt(e*e-1),n=e-r,i=e+r,o=2*r*Math.exp(-t)*(1+t);return ii(s=>i*Math.exp(-n*s)-n*Math.exp(-i*s)-o,s=>Math.exp(-i*s)-Math.exp(-n*s),t)/t}function $r(e,t){return e*Math.sqrt(1-t*t)}var ls=12;function ii(e,t,r){let n=r;for(let i=1;i<ls;i++)n=n-e(n)/t(n);return n}var jr=.001;function ms({duration:e=rs,bounce:t=ei}){let r,n,i=ri(t);e=et(fs,cs,Z(e)),i<1?(r=l=>{let f=l*i,m=f*e,u=$r(l,i),x=Math.exp(-m);return jr-f/u*x},n=l=>{let m=l*i*e,u=i*i*l*l*e,x=Math.exp(-m),A=$r(l*l,i);return(-r(l)+jr>0?-1:1)*-u*x/A}):(r=l=>{let f=Math.exp(-l*e),m=l*e+1;return-jr+f*m},n=l=>{let f=Math.exp(-l*e),m=-l*(e*e);return f*m});let o=5/e,s=ii(r,n,o),a=s*ni(i,s*e),c=a*a;return{stiffness:c,damping:i*2*Math.sqrt(c),duration:J(e)}}var Ur=(e,t)=>(t?e>=0:e>0)&&e<1/0;function zr(e,t){if(Ur(e,t))return e}function oi(e){var o;let t=zr(e.stiffness),r=zr(e.damping,!0),n=zr(e.mass),i={...e,stiffness:t!=null?t:Hn,damping:r!=null?r:Jn,mass:n!=null?n:es,isResolvedFromDuration:!1,isTimeDefined:((o=t!=null?t:r)!=null?o:n)===void 0&&(e.duration!==void 0||e.bounce!==void 0)};if(i.isTimeDefined){if(e.visualDuration){let s=ri(e.bounce||0),a=2*Math.PI/(e.visualDuration*1.2)*ni(s,2*Math.PI/1.2);i.stiffness=a*a,i.damping=2*s*Math.sqrt(i.stiffness)}else Object.assign(i,ms(i)),i.isResolvedFromDuration=!0;(!Ur(i.stiffness)||!Ur(i.damping,!0))&&(i.stiffness=Hn,i.damping=Jn)}return i}function ti(e=ns,t=ei){let r=typeof e!="object"?{visualDuration:e,keyframes:[0,1],bounce:t}:e,n=r.keyframes[0],i=r.keyframes[r.keyframes.length-1],o={done:!1,value:n},{stiffness:s,damping:a,mass:c,duration:l,isResolvedFromDuration:f,isTimeDefined:m}=oi({...r}),u=g=>f?0:-Z(g),x=a/(2*Math.sqrt(s*c)),A=Z(Math.sqrt(s/c)),S=x*A,b={target:i,delta:i-n,velocity:u(r.velocity)||0,restSpeed:0,restDelta:0},E=()=>{let g=Math.abs(b.delta)<5;b.restSpeed=r.restSpeed||(g?is:os),b.restDelta=r.restDelta||(g?ss:as)};E();let P,V,w;if(x<1){let g=$r(A,x),v={A:0,sinC:0,cosC:0,t:-1,env:0,sin:0,cos:0};w=()=>{v.A=(b.velocity+S*b.delta)/g,v.sinC=S*v.A+b.delta*g,v.cosC=S*b.delta-v.A*g};let z=U=>{U!==v.t&&(v.t=U,v.env=Math.exp(-S*U),v.sin=Math.sin(g*U),v.cos=Math.cos(g*U))};P=U=>(z(U),b.target-v.env*(v.A*v.sin+b.delta*v.cos)),V=U=>(z(U),v.env*(v.sinC*v.sin+v.cosC*v.cos))}else if(x===1){P=v=>b.target-Math.exp(-A*v)*(b.delta+(b.velocity+A*b.delta)*v);let g={C:0};w=()=>{g.C=b.velocity+A*b.delta},V=v=>Math.exp(-A*v)*(A*g.C*v-b.velocity)}else{let g=A*Math.sqrt(x*x-1),v=S-g,z=S+g,U=g<1||m?1/0:300/g,nt=(G,Q)=>Math.exp(Q>U?(S-G)*U-S*Q:-G*Q),k={S:0,F:0};w=()=>{let G=(b.velocity+S*b.delta)/g;k.S=(b.delta+G)/2,k.F=(b.delta-G)/2},P=G=>b.target-k.S*nt(v,G)-k.F*nt(z,G),V=G=>v*k.S*nt(v,G)+z*k.F*nt(z,G)}w();let B=f&&l||null,N={calculatedDuration:B,retarget:(g,v)=>{b.target=g[g.length-1],b.delta=b.target-g[0],b.velocity=u(v),r.restSpeed&&r.restDelta||E(),N.calculatedDuration=B,o.done=!1,w()},velocity:g=>J(V(g)),next:g=>{let v=P(g);if(f)o.done=g>=l;else{let z=J(V(g));o.done=Math.abs(z)<=b.restSpeed&&Math.abs(b.target-v)<=b.restDelta}return o.value=o.done?b.target:v,o},toString:()=>{let g=Math.min(re(N),2e4),v=rr(z=>N.next(g*z).value,g,30);return g+"ms "+v}};return N}var At=Object.assign(ti,{applyToOptions:e=>{let t=Pe(e,100,ti);return e.ease=t.ease,e.duration=J(t.duration),e.type="keyframes",e}});function ne({keyframes:e,velocity:t=0,power:r=.8,timeConstant:n=325,bounceDamping:i=10,bounceStiffness:o=500,modifyTarget:s,min:a,max:c,restDelta:l=.5,restSpeed:f}){let m=e[0],u={done:!1,value:m},x=g=>g<a||g>c,A=g=>a===void 0?c:c===void 0||Math.abs(a-g)<Math.abs(c-g)?a:c,S=r*t,b=m+S,E=s?s(b):b;E!==b&&(S=E-m);let P=g=>-S*Math.exp(-g/n),V=g=>{let v=P(g);u.done=Math.abs(v)<=l,u.value=u.done?E:g?E+v:m},w,B,N=g=>{x(u.value)&&(w=g,B=At({keyframes:[u.value,A(u.value)],velocity:-P(g)/n*1e3,damping:i,stiffness:o,restDelta:l,restSpeed:f}))};return N(0),{calculatedDuration:null,next:g=>{let v=!1;return!B&&w===void 0&&(v=!0,V(g),N(g)),w!==void 0&&g>=w?B.next(g-w):(!v&&V(g),u)}}}function us(e,t,r){let n=[],i=X.mix||ee,o=e.length-1;for(let s=0;s<o;s++){let a=(r==null?void 0:r(e[s],e[s+1]))||i(e[s],e[s+1]);if(t){let c=Array.isArray(t)?t[s]||mt:t;a=Kt(c,a)}n.push(a)}return n}function si(e,t,{clamp:r=!0,ease:n,mixer:i}={}){let o=e.length;if(o===1)return()=>t[0];if(o===2&&t[0]===t[1])return()=>t[1];let s=e[0]===e[1];e[0]>e[o-1]&&(e=[...e].reverse(),t=[...t].reverse());let a=us(t,n,i),c=a.length,l=f=>{if(s&&f<e[0])return t[0];let m=0;if(c>1)for(;m<e.length-2&&!(f<e[m+1]);m++);let u=dt(e[m],e[m+1],f);return a[m](u)};return r?f=>l(et(e[0],e[o-1],f)):l}function Re(e,t){let r=e[e.length-1];for(let n=1;n<=t;n++){let i=dt(0,t,n);e.push(it(r,1,i))}}function bt(e){let t=[0];return Re(t,e.length-1),t}function ai(e,t){return e.map(r=>r*t)}function ps(e,t){return e.map(()=>t||Xt).splice(0,e.length-1)}function pt({duration:e=300,keyframes:t,times:r,ease:n="easeInOut",mixer:i}){let o=typeof t[0]=="number"?void 0:i,s=Lt(n)?n.map(Pt):Pt(n)||Xt,a={done:!1,value:t[0]},c=-1;if(!o){for(let m=1;m<t.length;m++)if(t[m]!==t[m-1]){if(c>=0){c=-2;break}c=m-1}}if(c>=0){let m=r&&r.length===t.length?r:bt(t),u=m[c]*e,x=m[c+1]*e,A=t[c],S=t[c+1],b=Array.isArray(s)?s[c]:s,E=(X.mix||ee)(A,S),P=t.length-2;return{calculatedDuration:e,next:V=>(a.value=c&&V<u?E(0):c<P&&(V>=x||!e)?typeof S=="number"?S:E(1):E(b(V>=x||!e?1:V<=u?0:(V-u)/(x-u))),a.done=V>=e,a)}}let l=ai(r&&r.length===t.length?r:bt(t),e),f=si(l,t,{ease:Array.isArray(s)?s:ps(t,s),mixer:o});return{calculatedDuration:e,next:m=>(a.value=f(m),a.done=m>=e,a)}}var hs=5;function ds(e,t,r){let n=Math.max(t-hs,0);return be(r-e(n),t-n)}function fi(e,t,r=0){return t<=0?r:e.velocity?e.velocity(t):ds(n=>e.next(n).value,t,e.next(t).value)}function Mt(e,{repeat:t,repeatType:r="loop"},n,i=1){let o,s,a=0;for(let f=0;f<e.length;f++){let m=e[f];m!==null&&(a++||(o=m),s=m)}let l=i<0||t&&r!=="loop"&&t%2===1?0:a-1;return!l||n===void 0?l?s:o:n}var gs={decay:ne,inertia:ne,tween:pt,keyframes:pt,spring:At};function nr(e){typeof e.type=="string"&&(e.type=gs[e.type])}var xs=40,ir=(e,t)=>t-e>xs&&!X.useManualTiming?t:e;function ys(e,t){return{kind:e,animation:t,timestamp:j.now(),frameTimestamp:rt.timestamp,frameIsProcessing:rt.isProcessing}}function or(e,t,r){let n=globalThis.__MOTION_INSPECT__;if(n)try{n({...ys("animation-start",e),options:r?{...t,...r}:t})}catch{}}var Ft=class{constructor(){this.isResolved=!1}get finished(){return this._finished||(this._finished=this.isResolved?Promise.resolve():new Promise(t=>{this._resolve=t})),this._finished}updateFinished(){this._finished=this._resolve=void 0,this.isResolved=!1}notifyFinished(){var t;this.isResolved=!0,(t=this._resolve)==null||t.call(this)}then(t,r){return this.finished.then(t,r)}};var bs=e=>e/100,ie=e=>Math.round(e*1e4)/1e4,ft=class extends Ft{constructor(t){super(),this.state="idle",this.startTime=null,this.isStopped=!1,this.currentTime=0,this.holdTime=null,this.playbackSpeed=1,this.delayState={done:!1,value:void 0},this.stop=()=>{var i,o;let{motionValue:r}=this.options,n=j.now();r&&r.updatedAt!==n&&this.tick(r.updatedAt=n),this.isStopped=!0,this.state!=="idle"&&(this.teardown(),(o=(i=this.options).onStop)==null||o.call(i))},this.options=t,this.initAnimation(),this.play(),t.autoplay===!1&&this.pause(),or(this,this.options)}initAnimation(){var m;let{options:t}=this;nr(t);let{type:r=pt,repeat:n=0,repeatDelay:i=0,repeatType:o,velocity:s=0}=t,{keyframes:a}=t,c=r||pt;this.mixKeyframes=void 0,c!==pt&&typeof a[0]!="number"&&(this.mixKeyframes=Kt(bs,((m=t.mixer)==null?void 0:m.call(t,a[0],a[1]))||ee(a[0],a[1])),a=[0,100]);let l=c(a===t.keyframes?t:{...t,keyframes:a});o==="mirror"&&(this.mirroredGenerator=c({...t,keyframes:[...a].reverse(),velocity:-s})),l.calculatedDuration===null&&(l.calculatedDuration=re(l));let{calculatedDuration:f}=l;this.calculatedDuration=f,this.resolvedDuration=f+i,this.totalDuration=this.resolvedDuration*(n+1)-i,this.generator=l}updateTime(t){var r;this.currentTime=(r=this.holdTime)!=null?r:Math.round(t-this.startTime)*this.playbackSpeed}tick(t,r=!1){let{generator:n,totalDuration:i,calculatedDuration:o}=this;if(this.startTime===null)return n.next(0);let{delay:s=0,keyframes:a,type:c,onUpdate:l,finalKeyframe:f}=this.options;this.startTime===this.pendingStartTime&&(this.startTime=ir(this.startTime,t)),this.pendingStartTime=void 0,this.speed>0?this.startTime=Math.min(this.startTime,t):this.speed<0&&(this.startTime=Math.min(t-i/this.speed,this.startTime)),r?this.currentTime=t:this.updateTime(t);let m=this.currentTime-s*(this.playbackSpeed>=0?1:-1),u=this.playbackSpeed>=0?m<0:m>i;this.currentTime=Math.max(m,0),this.state==="finished"&&this.holdTime===null&&(this.currentTime=i);let x=this.generate(this.currentTime,u),{done:A}=x;u||(A=this.playbackSpeed>=0?o<1/0?this.currentTime>=i:A:this.currentTime<=0);let S=this.holdTime===null&&(this.state==="finished"||this.state==="running"&&A);return S&&c!==ne&&(x.value=Mt(a,this.options,f,this.speed)),l&&l(x.value),S&&this.finish(),x}at(t){var r;return(r=this.holdTime)!=null?r:ie((t-this.startTime)*this.playbackSpeed)}sampleAt(t,r){let{options:n,totalDuration:i}=this,o=this.at(t)-(n.delay||0);return o>=i&&n.type!==ne?Mt(n.keyframes,n,r?void 0:n.finalKeyframe):this.generate(Math.max(o,0),o<0).value}generate(t,r){let{generator:n,totalDuration:i,mixKeyframes:o,mirroredGenerator:s,resolvedDuration:a}=this,{keyframes:c,repeat:l,repeatType:f,repeatDelay:m}=this.options,u=t,x=n;if(l){let S=Math.min(t,i)/a,b=Math.floor(S),E=S%1;!E&&S>=1&&(E=1),E===1&&b--,b=Math.min(b,l+1),b%2&&(f==="reverse"?(E=1-E,m&&(E-=m/a)):f==="mirror"&&(x=s)),u=et(0,1,E)*a}let A;return r?(this.delayState.value=c[0],A=this.delayState):A=x.next(u),o&&!r&&(A.value=o(A.value)),A}get duration(){return Z(this.calculatedDuration)}get iterationDuration(){var t;return this.duration+Z((t=this.options.delay)!=null?t:0)}get time(){return Z(this.currentTime)}set time(t){this.state==="finished"&&this.updateFinished(),t=J(t),this.currentTime=t,this.startTime===null||this.holdTime!==null||this.playbackSpeed===0?this.holdTime=t:this.driver&&(this.startTime=this.driver.now()-t/this.playbackSpeed),this.driver?this.driver.start(!1):(this.startTime=0,this.state="paused",this.holdTime=t,this.tick(t))}getGeneratorVelocity(){return fi(this.generator,this.currentTime,this.options.velocity)}get speed(){return this.playbackSpeed}set speed(t){let r=this.playbackSpeed!==t;r&&this.driver&&this.updateTime(j.now()),this.playbackSpeed=t,r&&this.driver&&(this.time=Z(this.currentTime))}play(){var i,o;if(this.isStopped)return;let{driver:t=Oe,startTime:r}=this.options;this.driver||(this.driver=t(s=>this.tick(s))),(o=(i=this.options).onPlay)==null||o.call(i);let n=this.driver.now();this.state==="finished"?(this.updateFinished(),this.startTime=n):this.holdTime!==null?this.startTime=n-this.holdTime/(this.playbackSpeed||1):this.startTime||(this.startTime=r!=null?r:this.pendingStartTime=n),this.state==="finished"&&this.speed<0&&(this.startTime+=this.calculatedDuration),this.holdTime=null,this.state="running",this.driver.start()}pause(){this.state="paused",this.updateTime(j.now()),this.holdTime=this.currentTime}complete(){this.state!=="running"&&this.play(),this.state="finished",this.holdTime=null}finish(){var t,r;this.notifyFinished(),this.teardown(),this.state="finished",(r=(t=this.options).onComplete)==null||r.call(t)}cancel(){var t,r;this.holdTime=null,this.startTime=0,this.tick(0),this.teardown(),(r=(t=this.options).onCancel)==null||r.call(t)}teardown(){var t;this.state="idle",(t=this.driver)==null||t.stop(),this.driver=void 0,this.startTime=this.holdTime=null}sample(t){return this.startTime=0,this.tick(t,!0)}attachTimeline(t){var r;return this.options.allowFlatten&&(this.options.type="keyframes",this.options.ease="linear",this.initAnimation()),(r=this.driver)==null||r.stop(),t.observe(this)}};var Ts=new Set(["brightness","contrast","saturate","opacity"]);function Ss(e){let[t,r]=e.slice(0,-1).split("(");if(t==="drop-shadow")return e;let[n]=r.match(Ht)||[];if(!n)return e;let i=r.replace(n,""),o=Ts.has(t)?1:0;return n!==r&&(o*=100),t+"("+o+i+")"}var vs=/\b([a-z-]*)\(.*?\)/gu,Ce={...at,getAnimatableNone:e=>{let t=e.match(vs);return t?t.map(Ss).join(" "):e}};var Fe={...at,getAnimatableNone:e=>{let t=at.parse(e);return at.createTransformer(e)(t.map(n=>typeof n=="number"?0:typeof n=="object"?{...n,alpha:1}:n))}};var qr={...xt,transform:Math.round};var sr={rotate:ut,pathRotation:ut,rotateX:ut,rotateY:ut,rotateZ:ut,scale:Ve,scaleX:Ve,scaleY:Ve,scaleZ:Ve,skew:ut,skewX:ut,skewY:ut,distance:T,translateX:T,translateY:T,translateZ:T,x:T,y:T,z:T,perspective:T,transformPerspective:T,opacity:vt,originX:Kr,originY:Kr,originZ:T};var ht={borderWidth:T,borderTopWidth:T,borderRightWidth:T,borderBottomWidth:T,borderLeftWidth:T,borderRadius:T,borderTopLeftRadius:T,borderTopRightRadius:T,borderBottomRightRadius:T,borderBottomLeftRadius:T,width:T,maxWidth:T,height:T,maxHeight:T,top:T,right:T,bottom:T,left:T,inset:T,insetBlock:T,insetBlockStart:T,insetBlockEnd:T,insetInline:T,insetInlineStart:T,insetInlineEnd:T,padding:T,paddingTop:T,paddingRight:T,paddingBottom:T,paddingLeft:T,paddingBlock:T,paddingBlockStart:T,paddingBlockEnd:T,paddingInline:T,paddingInlineStart:T,paddingInlineEnd:T,margin:T,marginTop:T,marginRight:T,marginBottom:T,marginLeft:T,marginBlock:T,marginBlockStart:T,marginBlockEnd:T,marginInline:T,marginInlineStart:T,marginInlineEnd:T,fontSize:T,backgroundPositionX:T,backgroundPositionY:T,...sr,zIndex:qr,fillOpacity:vt,strokeOpacity:vt,numOctaves:qr};var As={...ht,color:q,backgroundColor:q,outlineColor:q,fill:q,stroke:q,borderColor:q,borderTopColor:q,borderRightColor:q,borderBottomColor:q,borderLeftColor:q,filter:Ce,WebkitFilter:Ce,mask:Fe,WebkitMask:Fe},ci=e=>As[e];var Ms=new Set([Ce,Fe]),li,mi,Yr;function ar(e,t){if(e===li&&t===mi)return Yr;let r=ci(e);return Ms.has(r)||(r=at),Yr=r.getAnimatableNone?r.getAnimatableNone(t):void 0,li=e,mi=t,Yr}function ui(e){var t;for(let r=1;r<e.length;r++)(t=e[r])!=null||(e[r]=e[r-1])}var _t=e=>e*180/Math.PI,Xr=e=>{let t=_t(Math.atan2(e[1],e[0]));return Zr(t)},Vs={x:4,y:5,translateX:4,translateY:5,scaleX:0,scaleY:3,scaleZ:()=>1,scale:e=>(Math.abs(e[0])+Math.abs(e[3]))/2,rotate:Xr,rotateZ:Xr,skewX:e=>_t(Math.atan(e[1])),skewY:e=>_t(Math.atan(e[2])),skew:e=>(Math.abs(e[1])+Math.abs(e[2]))/2},Zr=e=>(e=e%360,e<0&&(e+=360),e),pi=Xr,hi=e=>Math.hypot(e[0],e[1]),di=e=>Math.hypot(e[4],e[5]),Es={x:12,y:13,z:14,translateX:12,translateY:13,translateZ:14,scaleX:hi,scaleY:di,scaleZ:e=>Math.hypot(e[8],e[9],e[10]),scale:e=>(hi(e)+di(e))/2,rotateX:e=>Zr(_t(Math.atan2(e[6],e[5]))),rotateY:e=>Zr(_t(Math.atan2(-e[2],e[0]))),rotateZ:pi,rotate:pi,skewX:e=>_t(Math.atan(e[4])),skewY:e=>_t(Math.atan(e[1])),skew:e=>(Math.abs(e[1])+Math.abs(e[4]))/2};function gi(e){return e.includes("scale")?1:0}function fr(e,t){if(!e||e==="none")return gi(t);let r=e.match(/^matrix(3d)?\(([-\d.e\s,]+)\)$/u);if(!r)return gi(t);let n=(r[1]?Es:Vs)[t],i=r[2].split(",").map(o=>parseFloat(o));return typeof n=="function"?n(i):i[n]}var xi=(e,t)=>{let{transform:r="none"}=getComputedStyle(e);return fr(r,t)};var ot=["transformPerspective","x","y","z","translateX","translateY","translateZ","scale","scaleX","scaleY","scaleZ","rotate","rotateX","rotateY","rotateZ","skew","skewX","skewY"],Vt=new Set([...ot,"pathRotation"]);var Hr=e=>e===xt||e===T,Ds=new Set(["x","y","z"]),ws=ot.filter(e=>!Ds.has(e));function Si(e){let t=[];return ws.forEach(r=>{let n=e.getValue(r);if(n!==void 0){let i=n.get(),o=r.startsWith("scale")?1:0;if(i===o)return;t.push([r,i]),n.set(o)}}),t}var vi=new Set(["bottom","right"]);function yi(e,t,r,n,i,o){let s=parseFloat(e);if(!isNaN(s))return s;let{min:a,max:c}=t()[r],l=c-a;return o==="border-box"?l:l-parseFloat(n)-parseFloat(i)}var bi=({transform:e})=>fr(e,"x"),Ti=({transform:e})=>fr(e,"y"),cr={width:({width:e,paddingLeft:t="0",paddingRight:r="0",boxSizing:n},i)=>yi(e,i,"x",t,r,n),height:({height:e,paddingTop:t="0",paddingBottom:r="0",boxSizing:n},i)=>yi(e,i,"y",t,r,n),top:({top:e})=>parseFloat(e),left:({left:e})=>parseFloat(e),bottom:({top:e},t)=>{let{y:r}=t();return parseFloat(e)+(r.max-r.min)},right:({left:e},t)=>{let{x:r}=t();return parseFloat(e)+(r.max-r.min)},x:bi,y:Ti,translateX:bi,translateY:Ti};var jt=new Set,Jr=!1,Qr=!1,tn=!1;function Ai(){if(Qr){let e=[],t=new Set,r=new Set;jt.forEach(i=>{i.needsMeasurement&&(e.push(i),t.add(i.element),vi.has(i.name)&&r.add(i.element))});let n=new Map;r.forEach(i=>{let o=Si(i);o.length&&(n.set(i,o),i.render())}),e.forEach(i=>i.measureInitialState()),t.forEach(i=>{i.render();let o=n.get(i);o&&o.forEach(([s,a])=>{var c;(c=i.getValue(s))==null||c.set(a)})}),e.forEach(i=>i.measureEndState()),e.forEach(i=>{i.suspendedScrollY!==void 0&&window.scrollTo(0,i.suspendedScrollY)})}Qr=!1,Jr=!1,jt.forEach(e=>e.complete(tn)),jt.clear()}function Mi(){jt.forEach(e=>{e.readKeyframes(),e.needsMeasurement&&(Qr=!0)})}function Vi(){tn=!0,Mi(),Ai(),tn=!1}function Os(e,t,r){if(typeof e=="string"){if(xe(e)||ye(e))return parseFloat(e);if(!at.test(e)&&at.test(r))return ar(t,r)}return e!=null?e:void 0}var oe=class{constructor(t,r,n,i,o,s=!1){this.state="pending",this.isAsync=!1,this.needsMeasurement=!1,this.unresolvedKeyframes=[...t],this.onComplete=r,this.name=n,this.motionValue=i,this.element=o,this.isAsync=s}scheduleResolve(){this.state="scheduled",this.isAsync?(jt.add(this),Jr||(Jr=!0,H.read(Mi),H.resolveKeyframes(Ai))):(this.readKeyframes(),this.complete())}readKeyframes(){let{unresolvedKeyframes:t,name:r,element:n,motionValue:i}=this;if(t[0]===null){let o=i==null?void 0:i.get(),s=t[t.length-1];if(o!==void 0)t[0]=o;else if(n&&r){let a=Os(n.readValue(r,s),r,s);a!==void 0&&(t[0]=a)}t[0]===void 0&&(t[0]=s),i&&o===void 0&&i.set(t[0])}ui(t)}setFinalKeyframe(){}measureInitialState(){}renderEndStyles(){}measureEndState(){}complete(t=!1){this.state="complete",this.onComplete(this.unresolvedKeyframes,this.finalKeyframe,t),jt.delete(this)}cancel(){this.state==="scheduled"&&(jt.delete(this),this.state="pending")}resume(){this.state==="pending"&&this.scheduleResolve()}};var It=e=>e.startsWith("--");function lr(e,t,r){It(t)?e.style.setProperty(t,r):e.style[t]=r}var Ei={};function mr(e,t){let r=Cr(e);return()=>{var n;return(n=Ei[t])!=null?n:r()}}var Di=mr(()=>window.ScrollTimeline!==void 0,"scrollTimeline");var se=mr(()=>{try{document.createElement("div").animate({opacity:0},{easing:"linear(0, 1)"})}catch{return!1}return!0},"linearEasing");var Et=([e,t,r,n])=>`cubic-bezier(${e}, ${t}, ${r}, ${n})`;var Ie={linear:"linear",ease:"ease",easeIn:"ease-in",easeOut:"ease-out",easeInOut:"ease-in-out",circIn:Et([0,.65,.55,1]),circOut:Et([.55,0,1,.45]),backIn:Et([.31,.01,.66,-.59]),backOut:Et([.33,1.53,.69,.99])};function en(e,t){if(e)return typeof e=="function"?se()?rr(e,t):"ease-out":Wt(e)?Et(e):Array.isArray(e)?e.map(r=>en(r,t)||Ie.easeOut):Ie[e]}function wi(e,t,r,{delay:n=0,duration:i=300,repeat:o=0,repeatType:s="loop",ease:a="easeOut",times:c}={},l=void 0){let f={[t]:r};c&&(f.offset=c);let m=en(a,i);Array.isArray(m)&&(f.easing=m);let u={delay:n,duration:i,easing:Array.isArray(m)?"linear":m,fill:"both",iterations:o+1,direction:s==="reverse"?"alternate":"normal"};return l&&(u.pseudoElement=l),e.animate(f,u)}function zt(e){return typeof e=="function"&&"applyToOptions"in e}function Oi({type:e,...t}){var r,n;return zt(e)&&se()?e.applyToOptions(t):((r=t.duration)!=null||(t.duration=300),(n=t.ease)!=null||(t.ease="easeOut"),t)}var ur=class extends Ft{constructor(t){if(super(),this.finishedTime=null,this.isStopped=!1,this.manualStartTime=null,!t)return;let{element:r,name:n,keyframes:i,pseudoElement:o,allowFlatten:s=!1,finalKeyframe:a,onComplete:c}=t;this.isPseudoElement=!!o,this.allowFlatten=s,this.options=t;let l=Oi(t);this.animation=wi(r,n,i,l,o),l.autoplay===!1&&this.animation.pause(),this.animation.onfinish=this.onFinish=()=>{var f;if(this.animation.onfinish=null,this.finishedTime=this.time,!o){let m=Mt(i,this.options,a,this.speed);(f=this.updateMotionValue)==null||f.call(this,m),lr(r,n,m),this.animation.cancel()}c==null||c(),this.notifyFinished()},or(this,t,l)}play(){this.isStopped||(this.manualStartTime=null,this.animation.onfinish=this.onFinish,this.animation.play(),this.state==="finished"&&this.updateFinished())}pause(){this.animation.pause()}complete(){var t,r;this.isStopped||(this.animation.onfinish=this.onFinish),(r=(t=this.animation).finish)==null||r.call(t)}cancel(){this.animation.onfinish=null;try{this.animation.cancel()}catch{}}stop(){this.isStopped||(this.isStopped=!0,!(this.state==="idle"||this.finishedTime!==null)&&(this.updateMotionValue?this.updateMotionValue():this.commitStyles(),this.isPseudoElement||this.cancel()))}commitStyles(){var r,n,i;let t=(r=this.options)==null?void 0:r.element;!this.isPseudoElement&&(t!=null&&t.isConnected)&&((i=(n=this.animation).commitStyles)==null||i.call(n))}get duration(){var r,n;let t=((n=(r=this.animation.effect)==null?void 0:r.getComputedTiming)==null?void 0:n.call(r).duration)||0;return Z(Number(t))}get iterationDuration(){let{delay:t=0}=this.options||{};return this.duration+Z(t)}get time(){return Z(Number(this.animation.currentTime)||0)}set time(t){let r=this.finishedTime!==null;this.manualStartTime=null,this.finishedTime=null,this.animation.currentTime=J(t),r&&(this.animation.pause(),this.updateFinished())}get speed(){return this.animation.playbackRate}set speed(t){t<0&&(this.finishedTime=null),this.animation.playbackRate=t}get state(){return this.finishedTime!==null?"finished":this.animation.playState}get startTime(){var t;return(t=this.manualStartTime)!=null?t:Number(this.animation.startTime)}set startTime(t){this.manualStartTime=this.animation.startTime=t}attachTimeline({timeline:t,onAttach:r,observe:n}){var i;return this.allowFlatten&&((i=this.animation.effect)==null||i.updateTiming({easing:"linear"})),this.animation.onfinish=this.onFinish=null,t&&Di()?(this.animation.timeline=t,r==null||r(this.animation),mt):n(this)}};var Pi={anticipate:Se,backInOut:Te,circInOut:Ae};function Ps(e){return e in Pi}function Ri(e){typeof e.ease=="string"&&Ps(e.ease)&&(e.ease=Pi[e.ease])}var Ne=10,pr=class extends ur{constructor(t){Ri(t),nr(t),super(t),t.startTime!==void 0&&t.autoplay!==!1&&(this.startTime=t.startTime),this.options=t}elapsed(){return this.state==="running"?(j.now()-this.startTime)*this.speed:this.time*1e3}sample(t){if(!this.sampler){let{motionValue:r,onUpdate:n,onComplete:i,onPlay:o,onStop:s,element:a,...c}=this.options;this.sampler=new ft({...c,autoplay:!1}),this.sampler.stop()}return this.sampler.sample(Math.max(0,t)).value}liveValue(){let{state:t}=this;if(t==="running"||t==="paused")return this.sample(this.elapsed())}updateMotionValue(t){let{motionValue:r,element:n,name:i}=this.options;if(!r)return;if(t!==void 0){r.set(t);return}let{speed:o}=this,s=this.elapsed(),a=this.state==="running"&&o?et(0,Ne,s):0,c=this.sample(s);n&&i&&lr(n,i,c),r.setWithVelocity(this.sample(s-a*Math.sign(o)),c,a/Math.abs(o||1))}};var rn=(e,t)=>t==="zIndex"?!1:!!(typeof e=="number"||Array.isArray(e)||typeof e=="string"&&(at.test(e)||e==="0")&&!e.startsWith("url("));function Rs(e){let t=e[0];if(e.length===1)return!0;for(let r=0;r<e.length;r++)if(e[r]!==t)return!0}function Ci(e,t,r,n){let i=e[0];if(i===null)return!1;if(t==="display"||t==="visibility")return!0;let o=e[e.length-1],s=rn(i,t),a=rn(o,t);return!s||!a?!1:Rs(e)||(r==="spring"||zt(r))&&n}function ke(e){e.duration=0,e.type="keyframes"}var nn=new Set(["opacity","clipPath","filter","transform"]);var Cs=/^(?:oklch|oklab|lab|lch|color|color-mix|light-dark)\(/;function Fi(e){for(let t=0;t<e.length;t++)if(typeof e[t]=="string"&&Cs.test(e[t]))return!0;return!1}var hr=({mixer:e,keyframes:t})=>e&&typeof t[0]!="number"&&t.some((r,n)=>n&&e(t[n-1],r));var Ii=new Set(["color","backgroundColor","outlineColor","fill","stroke","borderColor","borderTopColor","borderRightColor","borderBottomColor","borderLeftColor"]),on=()=>!X.useManualTiming&&Object.hasOwnProperty.call(Element.prototype,"animate");function Ni(e){var m;let{motionValue:t,name:r,repeatDelay:n,repeatType:i,damping:o,type:s,keyframes:a}=e;if(!r||!(nn.has(r)||Ii.has(r)))return!1;let c=(m=t==null?void 0:t.owner)==null?void 0:m.current;if(!(c instanceof HTMLElement)&&!(c instanceof SVGElement))return!1;let{onUpdate:l,transformTemplate:f}=t.owner.getProps();return on()&&(nn.has(r)||Ii.has(r)&&Fi(a))&&(r!=="transform"||!f)&&!l&&!n&&i!=="mirror"&&o!==0&&s!=="inertia"&&!hr(e)}var Nt=(e,t)=>t&&typeof e=="number"?t.transform(e):e;var Fs={x:"translateX",y:"translateY",z:"translateZ",transformPerspective:"perspective"},op=ot.length,ki={},Be=(e,t,r=Nt(t,sr[e]))=>(ki[e]||(ki[e]=(Fs[e]||e)+"("))+r+")",Ke=(e,t)=>(typeof t=="number"?t:parseFloat(t))===(e.startsWith("scale")?1:0);var ae=new WeakMap;var Is=200,_i=.001,Ns=.1,ks=.001,Bs=100,Bi=100,Ks=new Set(["linear","easeIn","easeOut","easeInOut"]),Gs=e=>Ks.has(e),Ki=new WeakMap,Ls=(e,t)=>{let r=Ki.get(e);return(r==null?void 0:r[0])!==t&&(r=[t,"linear("+bt(Array(t+1)).map(n=>ie(e(n))+" "+ie(n*100)+"%")+")"],Ki.set(e,r)),r[1]},Gi=(e,t)=>Math.min(Is,Math.max(2,Math.ceil((t-e)/Ne))),Le=(e,t)=>Math.abs(e-t)<=_i,sn=(e,t)=>e-t,Li=(e,t,r)=>bt(Array(r+1)).map(n=>it(e,t,n)),gr=e=>e.motionValue.owner,xr=e=>ae.get(e),Wi=({state:e})=>e==="idle"||e==="finished",fe=(e,t)=>{var r;return e.latestValues?e.latestValues[t]:(r=e.getValue(t))==null?void 0:r.get()},ji=({name:e,motionValue:t})=>{var r;return e&&ot.includes(e)&&((r=t==null?void 0:t.owner)==null?void 0:r.current)instanceof HTMLElement&&on()&&se()};function Ws(e){var i;let t=gr(e),{onUpdate:r,transformTemplate:n}=t.getProps();return!e.isHandoff&&!r&&!e.hasOnUpdate&&!n&&e.type!=="inertia"&&(fe(t,"transform")||"none")==="none"&&!fe(t,"pathRotation")&&!((i=t.projection)!=null&&i.isProjecting())&&!hr(e)}var an=class{constructor(t,r,n,i){this.element=t,this.update=r,this.makeDriver=n,this.animation=i}get js(){return this.driver||(this.driver=this.makeDriver(this.update))}now(){return this.driver||this.makeDriver!==Oe?this.js.now():rt.isProcessing?rt.timestamp:j.now()}start(t=!0){let r=xr(this.element);!r||r.isJS?this.js.start(t):r.schedule(!1,!t)}stopJS(){var t;(t=this.driver)==null||t.stop()}stop(){this.stopJS();let t=xr(this.element);t&&!t.isFinishing&&t.release(this.animation)}},dr,yr=class extends ft{constructor(t){let r=gr(t).current,{driver:n=Oe}=t,i,o=Ws(t);t.driver=c=>new an(r,c,n,i),super(t),i=this;let s=this.driver;s&&(s.animation=this),this.canAccelerate=o;let{stop:a}=this;this.stop=()=>{this.isAccelerated()&&this.sync(),a()}}offsets(){let{keyframes:t,times:r}=this.options;return r||(this.offsetsOf!==t&&(this.offsetsOf=t,this.cachedOffsets=bt(t)),this.cachedOffsets)}get group(){return xr(gr(this.options).current)}get js(){var t;return(t=this.driver)==null?void 0:t.js}stopJS(){var t;(t=this.driver)==null||t.stopJS()}get name(){return this.options.name}timing(){let{startTime:t,speed:r,totalDuration:n}=this,{delay:i=0,repeatType:o}=this.options;return this.holdTime!==null?[1/0,0]:n===1/0?[t+i/r,this.resolvedDuration*(o==="loop"?1:2)/r||1]:[t+(i+n)/r,0]}isAccelerated(){let{group:t,state:r}=this;return(t==null?void 0:t.tracks.has(this))&&!t.isJS&&this.canAccelerate&&(r==="running"||r==="paused")}liveValue(){return this.isAccelerated()?this.sampleAt(j.now()):void 0}tween(){let{keyframes:t,type:r,repeat:n,delay:i=0}=this.options,o=-1;if(n||r!==pt||this.holdTime!==null)return;for(let l=1;l<t.length;l++)if(t[l]!==t[l-1]){if(o>=0)return;o=l-1}let{ease:s}=this.options;Lt(s)&&(s=s[o]);let a=this.offsets(),c=l=>this.startTime+(i+a[l]*this.totalDuration)/this.speed;if(o>=0){let l=Wt(s)?Et(s):Gs(s)?Ie[s]:Pt(s);return[c(o),c(o+1),typeof l=="string"||Le(l(0),0)&&Le(l(1),1)?l:void 0]}}boundaries(t,r){let{startTime:n,speed:i,resolvedDuration:o,options:s}=this,{delay:a=0,repeat:c=0,repeatDelay:l=0,repeatType:f,type:m}=s,u=(m||pt)===pt?this.offsets():[0,1],x=n+a/i,A=[];if(this.holdTime!==null||!(o>0))return A;for(let S=Math.max(0,Math.floor((t-x)*i/o));S<=c;S++){let b=x+S*o/i;if(b>r)break;for(let E of u){let P=b+(S%2&&f&&f!=="loop"?1-E:E)*(o-l)/i;P>t&&P<r&&A.push(P)}}return A}numberAt(t){return parseFloat(this.sampleAt(t,!0))}sync(){let t=j.now(),r=this.sampleAt(t,!0);this.options.motionValue.setWithVelocity(this.holdTime===null?this.sampleAt(t-Ne,!0):r,r,Ne)}play(){this.isStopped||((this.group||js(gr(this.options))).tracks.add(this),super.play())}pause(){super.pause(),this.isAccelerated()&&this.group.schedule(!1)}complete(){super.complete();let{group:t}=this;t&&!t.isJS&&this.tick(j.now())}get time(){return this.isAccelerated()?Z(et(0,this.totalDuration,this.at(j.now())-(this.options.delay||0))):super.time}set time(t){(dr!=null?dr:dr=Object.getOwnPropertyDescriptor(ft.prototype,"time").set).call(this,t)}attachTimeline(t){var r;return this.canAccelerate=!1,(r=this.group)==null||r.demote(!0),super.attachTimeline(t)}},Ge,_s=e=>{Ge||queueMicrotask(()=>{let t=Ge;Ge=void 0,t.forEach(r=>r())}),(Ge||(Ge=[])).push(e)};function js(e){let t=e.current,r=new Set,n=new Map,i={},o=[],s=new Map,a=[],c=!1,l=!1,f=!1,m=!1,u=-1/0,x,A=1/0,S,b=h=>{for(let p of r)if(p.name===h)return!0},E=(h,p)=>{let y={};for(let d of h===void 0?ot:o){let M=n.get(d),O=h===void 0?fe(e,d):M?M.sampleAt(p>h&&!M.timing()[1]?p:h):i[d];O!==void 0&&(y[d]=O)}return y},P=(h,p)=>{let y="";for(let d in h){let M=h[d];(!p||!Ke(d,M))&&(y+=Be(d,M)+" ")}return(p?y.trim():y)||"none"},V=(h,p)=>P(E(h,p)),w=(h=E())=>{t.style.transform=P(h,!0)},B=h=>{h.onfinish=h.oncancel=null,h.cancel()},N=(h=!0)=>{clearTimeout(x),A=1/0,S=void 0,h&&w(),a.forEach(({animation:p})=>B(p)),a=[]},g=(h,p)=>new Animation(new KeyframeEffect(t,h,p)),v=(h,p,y=1/0)=>{let d={animation:h,offset:p,end:y};h.startTime=j.now()+p,y<1/0&&(h.onfinish=()=>{d.isDone=!0,a.some(M=>M.end===1/0)&&(B(h),a=a.filter(M=>M!==d)),L.schedule(!1)}),h.oncancel=()=>a.includes(d)&&L.demote(),a.push(d)},z=(h,p,y)=>{let d=(O,R)=>Math.abs(h(R)-h(O)),M=d(p,y);for(;y-p>.01;){let O=(p+y)/2;d(p,O)>d(O,y)?y=O:p=O}return d(p,y)>M/2?[p,y]:[]},U=(h,p,y,d)=>{let M=Gi(p,y);if(d.length*4>M)return;let O;for(let D of h){let F=D.numberAt(p),W=(D.numberAt((p+y)/2)-F)/(D.numberAt(y)-F);if(W===W){if(O===void 0)O=W;else if(!Le(W,O))return}}let R=Li(p,y,M).concat(d).sort(sn),K=D=>dt(p,y,D),C,I;for(let D of h){let F=D.numberAt(p),W=R.map(st=>D.numberAt(st)-F),lt=W[W.length-1],tt=W.some(st=>Math.abs(st)*_i>Math.abs(lt))?0:lt,kt=W.map(st=>tt?st/tt:st);if(tt&&!C)C=kt,I=st=>(D.numberAt(st)-F)/tt;else if(kt.some((st,Ue)=>!Le(st,tt&&C[Ue])))return}if(!C||C.every((D,F)=>Le(D,K(R[F]))))return"linear";let $=[],_=(D,F=I(D))=>$.push(ie(F)+" "+ie(K(D)*100)+"%");return C.forEach((D,F)=>{F&&Math.abs(D-C[F-1])>.2&&z(I,R[F-1],R[F]).forEach(W=>_(W)),_(R[F],D)}),"linear("+$+")"},nt=(h,p,y,d)=>{let M=[p],O=[],R=y,K=p;for(let D of h){let F=D.tween();if((F==null?void 0:F[2])!=="linear"){let[W,lt]=D.timing(),[tt,kt]=F||[p,lt?y:W];R=Math.min(R,tt),K=Math.max(K,kt),O.push(D)}}R=Math.max(p,R),K=Math.min(y,K);let C=(D,F)=>O.every(W=>!(Math.abs(W.numberAt((D+F)/2)-(W.numberAt(D)+W.numberAt(F))/2)>(W.name.startsWith("scale")?ks:Ns))),I=(D,F,W)=>{if(F-D<1||C(D,F))M.push(F);else if(W<4)I(D,(D+F)/2,W+1),I((D+F)/2,F,W+1);else{for(let lt of h)M.push(...z(tt=>lt.numberAt(tt),D,F));M.push(F)}},$=K>R?Li(R,K,Math.ceil((K-R)/100)):[];$.push(y);for(let D of d)$.push(D,Math.min(D+.01,y));let _=p;for(let D of $.sort(sn))D>_&&I(_,D,0),_=D;return M.sort(sn)},k=h=>{let p;for(let y of h){let d=y.tween();if(!d||p&&(Math.abs(d[0]-p[0])>1||Math.abs(d[1]-p[1])>1))return;p=[d[0],d[1],!p||d[2]===p[2]?d[2]:void 0]}return p},G=(h,p,y,d,M={fill:"both"},O)=>{let R=d?[]:h.flatMap(_=>_.boundaries(p,y)),K=d||U(h,p,y,R),C=K?[p,y]:nt(h,p,y,R),I=C.map(_=>V(_,O)),$={transform:I};return K||($.offset=C.map(_=>dt(p,y,_))),I.every(_=>_===I[0])&&(w(E(p,O)),$=null),g($,{...M,duration:y-p,easing:K||"linear"})},Q=h=>{let p=j.now()+h;p<A&&(clearTimeout(x),A=p,x=setTimeout(()=>{A=1/0,L.schedule(!1)},h))},he=h=>{let p=h,y=0,d=0,M=[],O=[],R=new Set;n.clear(),s=new Map;for(let C of r){n.set(C.name,C);let[I,$]=C.timing(),_=I===1/0;if(s.set(C,[C.at(h),C.speed,_]),!_){if(C.speed<0)return;if($){if(y){let D=(I-d)/$;if(Math.abs($-y)>1||Math.abs(D-Math.round(D))*y>1)return}else y=$,d=I;O.push(C)}else R.add(I);M.push(C),p=Math.max(p,I)}}i={},o=ot.filter(C=>{if(n.has(C))return!0;let I=i[C]=fe(e,C);return I!==void 0&&!Ke(C,I)}),N(!1);let K=!y&&k(M);try{if(p>h){let C;if(K&&K[1]>h){let[I,$,_]=K;if(I-h>Bi)return M.forEach(D=>D.sync()),Q(S=I-h-Bi),!0;C=typeof _=="string"?_:_?Ls(_,Gi(I,$)):U(M,I,$,[]),C&&v(G(M,I,$,C,{fill:"both",endDelay:p-$}),I-h,p-I)}C||v(G(M,h,p),0,p-h),R.forEach(I=>I<p-1&&v(g(null,{duration:I-h}),0,I-h))}if(y){let C=d+Math.floor((p-d)/y)*y;v(G(O,C,C+y,void 0,{iterations:1/0,iterationStart:(p-C)/y,fill:"forwards"},p),p-h)}}catch{return}return a.length||N(),!0},de=(h,p)=>{let y,d=0;for(let M of r){let O=s.get(M);if(!O)return!1;let[R,K,C]=O,I=M.at(h),$=M.timing()[0]===1/0;if(C){if($&&(I===R||!a.length))continue;return!1}let _=(I-R)/K,D=$?0:M.speed/K;if(y===void 0)y=_,d=D;else if(Math.abs(_-y)>1||D!==d)return!1}if(y===void 0)return!0;if(!a.length){if(S===void 0||p&&d)return!1;if(d){let M=(S-y)/d;if(M<1)return!1;Q(M)}return!0}for(let{offset:M,end:O,isDone:R}of a){let K=y-M;if(O<1/0&&(R?K<O-1:K<0&&(p||M<=0)||K>=O))return!1}for(let{animation:M,offset:O,isDone:R}of a){if(R)continue;let K=y-O;d&&M.updatePlaybackRate&&M.playState==="running"&&Math.abs(Number(M.currentTime)-K)<20?M.playbackRate!==d&&M.updatePlaybackRate(d):d?(M.playbackRate!==d&&(M.playbackRate=d),M.startTime=h-K/d):(M.startTime=null,M.currentTime=K)}return!0},Y=()=>r.size?!1:(f=!0,xr(t)===L&&ae.delete(t),L.isJS||N(),!0),Ut=()=>{let h=j.now();if(L.isJS||(L.isFinishing=!0,r.forEach(d=>{let[M,O]=d.timing();d.state==="running"&&d.speed>0&&!O&&M<=h+1&&(d.complete(),i[d.name]=fe(e,d.name),s.has(d)||(c=!0))}),L.isFinishing=!1),l=!1,f||(r.forEach(d=>Wi(d)&&r.delete(d)),Y()))return;for(let d of r)if(!d.canAccelerate)return L.demote(!0);L.isJS&&(L.isJS=!1,c=!0,r.forEach(d=>d.stopJS()));let p=c,y=m;if(c=m=!1,p||!de(h,y)){if(y){if(h-u<Bs)return L.demote();u=h}if(!he(h))return L.demote()}else if(S!==void 0&&!y)return;r.forEach(d=>d.timing()[0]===1/0&&d.sync())},L={tracks:r,isJS:!1,isFinishing:!1,schedule(h,p){f||(c||(c=h),m||(m=!!p),l||(l=!0,rt.isProcessing?H.render(Ut,!1,!0):_s(Ut)))},release(h){Wi(h)&&r.delete(h),Y()||L.schedule(!0)},check(){if(!L.isJS){for(let h in i)if(fe(e,h)!==i[h]&&!b(h))return L.schedule(!0,!0)}},demote(h){if(!(L.isJS||f))return r.forEach(p=>{p.isAccelerated()&&p.sync(),h||(p.canAccelerate=!1)}),L.isJS=!0,s=new Map,N(),r.forEach(p=>{var y;return p.state==="running"&&((y=p.js)==null?void 0:y.start())}),!0}};return ae.set(t,L),L}var br=class extends Ft{constructor(t){var c,l,f,m,u,x,A;super(),this.stop=()=>{var S,b;this._animation&&(this._animation.stop(),(S=this.stopTimeline)==null||S.call(this)),(b=this.keyframeResolver)==null||b.cancel()},this.createdAt=j.now();let{keyframes:r,name:n,motionValue:i,element:o}=t,s=t;(c=s.autoplay)!=null||(s.autoplay=!0),(l=s.delay)!=null||(s.delay=0),(f=s.type)!=null||(s.type="keyframes"),(m=s.repeat)!=null||(s.repeat=0),(u=s.repeatDelay)!=null||(s.repeatDelay=0),(x=s.repeatType)!=null||(s.repeatType="loop");let a=(o==null?void 0:o.KeyframeResolver)||oe;this.keyframeResolver=new a(r,(S,b,E)=>this.onKeyframesResolved(S,b,s,!E),n,i,o),(A=this.keyframeResolver)==null||A.scheduleResolve()}onKeyframesResolved(t,r,n,i){var b,E,P;this.keyframeResolver=void 0;let{name:o,type:s,velocity:a,delay:c,isHandoff:l,onUpdate:f}=n;this.resolvedAt=j.now();let m=Ci(t,o,s,a);m||((X.instantAnimations||!c)&&(f==null||f(Mt(t,n,r))),t[0]=t[t.length-1],ke(n),n.repeat=0);let{onComplete:u}=n;n.finalKeyframe=r,n.keyframes=t,n.onComplete=()=>{u==null||u(),this.notifyFinished()};let x=m&&!l&&Ni(n),A=!x&&ji(n);i&&(x||A||this.resolvedAt!==this.createdAt)&&((b=n.startTime)!=null||(n.startTime=ir(this.createdAt,this.resolvedAt)));let S;if(x){n.element=(P=(E=n.motionValue)==null?void 0:E.owner)==null?void 0:P.current;try{S=new pr(n)}catch{S=new ft(n)}}else A?S=new yr(n):S=new ft(n);this.pendingTimeline&&(this.stopTimeline=S.attachTimeline(this.pendingTimeline),this.pendingTimeline=void 0),this._animation=S}get finished(){return this._animation?this._animation.finished:super.finished}then(t,r){return this.finished.finally(t).then(()=>{})}liveValue(){var t,r;return(r=(t=this._animation)==null?void 0:t.liveValue)==null?void 0:r.call(t)}get animation(){var t;return this._animation||((t=this.keyframeResolver)==null||t.resume(),Vi()),this._animation}get duration(){return this.animation.duration}get iterationDuration(){return this.animation.iterationDuration}get time(){return this.animation.time}set time(t){this.animation.time=t}get speed(){return this.animation.speed}get state(){return this.animation.state}set speed(t){this.animation.speed=t}get startTime(){return this.animation.startTime}attachTimeline(t){return this._animation?this.stopTimeline=this.animation.attachTimeline(t):this.pendingTimeline=t,()=>this.stop()}play(){this.animation.play()}pause(){this.animation.pause()}complete(){this.animation.complete()}cancel(){var t,r;(t=this._animation)==null||t.cancel(),(r=this.keyframeResolver)==null||r.cancel()}};var Tr=class{constructor(t){this.stop=()=>{for(let r of this.animations)r.stop()},this.animations=t.filter(Boolean)}get finished(){return Promise.all(this.animations.map(t=>t.finished))}getAll(t){return this.animations[0][t]}attachTimeline(t){let r=this.animations.map(n=>n.attachTimeline(t));return()=>{r.forEach((n,i)=>{n&&n(),this.animations[i].stop()})}}get time(){return this.getAll("time")}set time(t){for(let r of this.animations)r.time=t}get speed(){return this.getAll("speed")}set speed(t){for(let r of this.animations)r.speed=t}get state(){return this.getAll("state")}get startTime(){return this.getAll("startTime")}get duration(){return zi(this.animations,"duration")}get iterationDuration(){return zi(this.animations,"iterationDuration")}play(){for(let t of this.animations)t.play()}pause(){for(let t of this.animations)t.pause()}cancel(){for(let t of this.animations)t.cancel()}complete(){for(let t of this.animations)t.complete()}};function zi(e,t){let r=0;for(let n=0;n<e.length;n++){let i=e[n][t];i!==null&&i>r&&(r=i)}return r}var ce=class extends Tr{then(t,r){return this.finished.finally(t).then(()=>{})}};var $i=30,zs=e=>!isNaN(parseFloat(e)),Ui={current:void 0},Tt=class{constructor(t,r={}){this.canTrackVelocity=null,this.events={},this.updateAndNotify=n=>{let i=j.now();if(this.updatedAt!==i&&this.setPrevFrameValue(),this.prev=this.current,this.setCurrent(n),this.current!==this.prev&&(this.dirty(),this.dependents))for(let o of this.dependents)o.dirty()},this.hasAnimated=!1,this.setCurrent(t),this.owner=r.owner}setCurrent(t){this.current=t,this.updatedAt=j.now(),this.canTrackVelocity===null&&t!==void 0&&(this.canTrackVelocity=zs(this.current))}setPrevFrameValue(t=this.current){this.prevFrameValue=t,this.prevUpdatedAt=this.updatedAt}onChange(t){return this.on("change",t)}on(t,r){var n;return t==="change"?this.onChangeSubscribe(r):((n=this.events)[t]||(n[t]=new qt)).add(r)}onChangeSubscribe(t){let{events:r}=this;return!r.change&&!this.changeSubscriber?this.changeSubscriber=t:(r.change||(r.change=new qt,r.change.add(this.changeSubscriber),this.changeSubscriber=void 0),r.change.add(t)),()=>{var n;this.changeSubscriber===t?this.changeSubscriber=void 0:(n=r.change)==null||n.remove(t),this.stopIfUnobserved()}}stopIfUnobserved(){H.read(()=>{var t;!this.changeSubscriber&&!((t=this.events.change)!=null&&t.getSize())&&this.stop()})}clearListeners(){this.changeSubscriber=void 0;for(let t in this.events)this.events[t].clear()}attach(t,r){this.passiveEffect=t,this.stopPassiveEffect=r}set(t){this.passiveEffect?this.passiveEffect(t,this.updateAndNotify):this.updateAndNotify(t)}setWithVelocity(t,r,n){this.set(r),this.prev=void 0,this.prevFrameValue=t,this.prevUpdatedAt=this.updatedAt-n}jump(t,r=!0){var n;r&&(this.updatedAt=j.now(),this.stop()),this.updateAndNotify(t),this.prev=t,this.prevUpdatedAt=this.prevFrameValue=void 0,(n=this.stopPassiveEffect)==null||n.call(this)}dirty(){var n;let{current:t,changeSubscriber:r}=this;r?r(t):(n=this.events.change)==null||n.notify(t)}addDependent(t){(this.dependents||(this.dependents=new Set)).add(t)}removeDependent(t){var r;(r=this.dependents)==null||r.delete(t)}get(){var r,n,i;(r=Ui.current)==null||r.push(this);let t=(i=(n=this.animation)==null?void 0:n.liveValue)==null?void 0:i.call(n);return t===void 0?this.current:t}getCurrent(){return this.current}getPrevious(){return this.prev}getVelocity(){let t=j.now();if(!this.canTrackVelocity||this.prevFrameValue===void 0||t-this.updatedAt>$i)return 0;let r=Math.min(this.updatedAt-this.prevUpdatedAt,$i);return be(parseFloat(this.current)-parseFloat(this.prevFrameValue),r)}start(t){return new Promise(r=>this.run(t,r))}run(t,r){var o;this.stop(),this.hasAnimated=!0;let n=!1,i;i=t(()=>{var s;n=!0,(s=this.events.animationComplete)==null||s.notify(),this.animation===i&&(this.animation=void 0),r==null||r()}),n||(this.animation=i),(o=this.events.animationStart)==null||o.notify()}stop(){var t;this.animation&&(this.animation.stop(),(t=this.events.animationCancel)==null||t.notify()),this.animation=void 0}isAnimating(){return!!this.animation}destroy(){var t,r,n;(t=this.dependents)==null||t.clear(),(r=this.events.destroy)==null||r.notify(),this.clearListeners(),this.stop(),(n=this.stopPassiveEffect)==null||n.call(this)}};function Dt(e,t){return new Tt(e,t)}function qi(e,t){if(e!=null&&e.inherit&&t){let{inherit:r,...n}=e;return{...t,...n}}return e}function Yi(e,t){var n,i;let r=(i=(n=e==null?void 0:e[t])!=null?n:e==null?void 0:e.default)!=null?i:e;return r!==e?qi(r,e):r}var $s={type:"spring",stiffness:500,damping:25,restSpeed:10},Us=e=>({type:"spring",stiffness:550,damping:e===0?2*Math.sqrt(550):30,restSpeed:10}),qs={type:"keyframes",duration:.8},Ys={type:"keyframes",ease:[.25,.1,.35,1],duration:.3},Xi=(e,{keyframes:t})=>t.length>2?qs:Vt.has(e)?e.startsWith("scale")?Us(t[1]):$s:Ys;var Xs=new Set(["when","delay","delayChildren","staggerChildren","staggerDirection","repeat","repeatType","repeatDelay","from","elapsed","out","mixer"]);function Zi(e){for(let t in e)if(!Xs.has(t))return!0;return!1}var Sr=(e,t,r,n={},i,o)=>s=>{let a=Yi(n,e)||{},c=a.delay||n.delay||0,{elapsed:l=0}=n;l=l-J(c);let f={keyframes:Array.isArray(r)?r:[null,r],ease:"easeOut",velocity:t.getVelocity(),...a,delay:-l,onUpdate:u=>{t.set(u),a.onUpdate&&a.onUpdate(u)},onComplete:()=>{s(),a.onComplete&&a.onComplete()},name:e,motionValue:t,element:o?void 0:i,hasOnUpdate:!!a.onUpdate};Zi(a)||Object.assign(f,Xi(e,f)),f.duration&&(f.duration=J(f.duration)),f.repeatDelay&&(f.repeatDelay=J(f.repeatDelay)),f.from!==void 0&&(f.keyframes[0]=f.from);let m=!1;if((f.type===!1||f.duration===0&&!f.repeatDelay)&&(ke(f),f.delay===0&&(m=!0)),(X.instantAnimations||X.skipAnimations||i!=null&&i.shouldSkipAnimations||a.skipAnimations)&&(m=!0,ke(f),f.delay=0),f.allowFlatten=!a.type&&!a.ease,m&&!o&&t.get()!==void 0){let u=Mt(f.keyframes,a);if(u!==void 0){H.update(()=>{f.onUpdate(u),f.onComplete()});return}}return a.isSync?new ft(f):new br(f)};var Zs=/^var\(--(?:([\w-]+)|([\w-]+), ?([a-zA-Z\d ()%#.,-]+))\)/u;function Hs(e){let t=Zs.exec(e);if(!t)return[,];let[,r,n,i]=t;return[`--${r!=null?r:n}`,i]}function fn(e,t,r=1){let[n,i]=Hs(e);if(!n)return;let o=window.getComputedStyle(t).getPropertyValue(n);if(o){let s=o.trim();return xe(s)?parseFloat(s):s}return Zt(i)?fn(i,t,r+1):i}var vr=new Set(["width","height","top","left","right","bottom",...ot]);var $t=e=>!!(e&&e.getVelocity);var Hi={test:e=>e==="auto",parse:e=>e};var Ji=e=>t=>t.test(e);var Js=[xt,T,Rt,ut,Nn,In,Hi],cn=e=>Js.find(Ji(e));function Qi(e){return typeof e=="number"?e===0:e!==null?e==="none"||e==="0"||ye(e):!0}var Qs=new Set(["auto","none","0"]);function to(e,t,r){let n=0,i;for(;n<e.length&&!i;){let o=e[n];typeof o=="string"&&!Qs.has(o)&&_n(o)&&(i=e[n]),n++}if(i&&r)for(let o of t)e[o]!==i&&(e[o]=ar(r,i))}var Ar=class extends oe{constructor(t,r,n,i,o){super(t,r,n,i,o,!0)}scheduleResolve(){if(this.canReadNow()&&(this.readKeyframes(),!this.needsMeasurement))return this.complete();super.scheduleResolve()}canReadNow(){var o;let{unresolvedKeyframes:t,element:r,motionValue:n}=this,i=(o=t[0])!=null?o:n==null?void 0:n.get();if(!(r!=null&&r.current)||i===void 0)return!1;for(let s=0;s<t.length;s++)if(Ze(s?t[s]:i))return!1;return!0}readKeyframes(){let{unresolvedKeyframes:t,element:r,name:n}=this;if(!(r!=null&&r.current))return;super.readKeyframes();for(let f=0;f<t.length;f++){let m=t[f];if(typeof m=="string"&&(m=m.trim(),Zt(m))){let u=fn(m,r.current);u!==void 0&&(t[f]=u),f===t.length-1&&(this.finalKeyframe=m)}}if(this.resolveNoneKeyframes(),!vr.has(n)||t.length!==2)return;let[i,o]=t;if(typeof i=="number"&&typeof o=="number")return;let s=cn(i),a=cn(o),c=Ze(i),l=Ze(o);if(c!==l&&cr[n]){this.needsMeasurement=!0;return}if(s!==a)if(Hr(s)&&Hr(a))for(let f=0;f<t.length;f++){let m=t[f];typeof m=="string"&&(t[f]=parseFloat(m))}else cr[n]&&(this.needsMeasurement=!0)}resolveNoneKeyframes(){let{unresolvedKeyframes:t,name:r}=this,n=[];for(let i=0;i<t.length;i++)(t[i]===null||Qi(t[i]))&&n.push(i);n.length&&to(t,n,r)}measure(){let{element:t,name:r}=this;return cr[r](window.getComputedStyle(t.current),()=>t.measureViewportBox())}measureInitialState(){var o;let{element:t,unresolvedKeyframes:r,name:n}=this;if(!(t!=null&&t.current))return;n==="height"&&(this.suspendedScrollY=window.pageYOffset),this.measuredOrigin=this.measure(),r[0]=this.measuredOrigin;let i=r[r.length-1];i!==void 0&&((o=this.motionValue)==null||o.jump(i,!1))}measureEndState(){var o;let{element:t,unresolvedKeyframes:r}=this;if(!(t!=null&&t.current))return;(o=this.motionValue)==null||o.jump(this.measuredOrigin,!1);let n=r.length-1,i=r[n];r[n]=this.measure(),i!==null&&this.finalKeyframe===void 0&&(this.finalKeyframe=i),this.resolveNoneKeyframes()}};var ln=[];function mn(e){Mr(e),ln.unshift(e)}function Mr(e){St(ln,e)}function un(e){return ln.find(t=>t.test(e))}function Vr(e,t,r={},n){var l;let i=[],{velocity:o,path:s}=r,a=(l=r.reduceMotion)!=null?l:n==null?void 0:n.shouldReduceMotion;s!=null&&s.animateValues&&n&&(t={...t},s.animateValues(e,t,r,0,i));for(let f in t){if(f==="transition"||f==="transitionEnd")continue;let m=t[f];if(m===void 0)continue;let u=e(f),x=u.get();if(x!==void 0&&!u.isAnimating()&&!Array.isArray(m)&&m===x&&!o){H.update(()=>u.set(m));continue}u.run(Sr(f,u,m,a&&vr.has(f)?{type:!1}:r,n)),u.animation&&i.push(u.animation)}let{transitionEnd:c}=t;if(c){let f=()=>H.update(()=>{for(let m in c)e(m).set(c[m])});i.length?Promise.all(i).then(f):f()}return i}function We(e,t,r,n,i){let o,s=!1,a=Vr(c=>{var f,m;let l=(f=o==null?void 0:o[c])!=null?f:e.get(t,c);if(!l){let u;if(!i){let x=r[c];u=(m=ta(x))!=null?m:e.read(t,c,x)}l=Dt(u,{owner:i}),s?e(t,{[c]:l}):(o||(o={}))[c]=l}return l},r,n,i);return s=!0,o&&e(t,o),a}function ta(e){let t=Array.isArray(e)?e[0]:void 0;return t===null?void 0:t}function pn(e){return Bt(e)&&"offsetHeight"in e&&!("ownerSVGElement"in e)}function le(e){return Bt(e)&&"ownerSVGElement"in e}var ct={};function hn(e,t,r){var n,i;if(e==null)return[];if(e instanceof EventTarget)return[e];if(typeof e=="string"){let o=t?t.current:((n=ct.current)==null?void 0:n.root)||document,s=(i=r==null?void 0:r[e])!=null?i:o.querySelectorAll(e);return s?Array.from(s):[]}return Array.from(e).filter(o=>o!=null)}var Er=class{constructor(t=H.render){this.step=t,this.values=new Map,this.pending=[],this.numPending=0,this.flush=()=>{let{pending:r,numPending:n}=this;this.numPending=0;for(let i=0;i<n;i++)r[i]()}}set(t,r,n,i){var c;if((c=this.values.get(t))==null||c.onRemove(),i)for(let l of this.values.values())l.value===i&&(n=l.render);let o=()=>n&&this.schedule(n);r.get()!==void 0&&o();let s=r.on("change",o),a=()=>{var l;s(),n&&!i&&this.cancel(n),((l=this.values.get(t))==null?void 0:l.onRemove)===a&&this.values.delete(t)};return this.values.set(t,{value:r,render:i?void 0:n,onRemove:a}),a}get(t){var r;return(r=this.values.get(t))==null?void 0:r.value}release(){let t=new Map;return this.values.forEach((r,n)=>{t.set(n,r.value),r.onRemove()}),this.transformKeys=this.transformValues=void 0,t}schedule(t){let{pending:r,numPending:n}=this;for(let i=0;i<n;i++)if(r[i]===t)return;n||this.step(this.flush),r[this.numPending++]=t}cancel(t){let{pending:r}=this;for(let n=0;n<this.numPending;n++)if(r[n]===t){r[n]=r[--this.numPending];return}}};function me(e,{step:t,...r}={}){let n=new WeakMap;return Object.assign((o,s)=>{var l;let a=(l=n.get(o))!=null?l:new Er(t);n.set(o,a);let c=[];for(let f in s){let m=s[f],u=e(o,a,f,m);c.push(u)}return()=>{for(let f of c)f()}},r,{get:(o,s)=>{var a;return(a=n.get(o))==null?void 0:a.get(s)},flush:o=>{var s;return(s=n.get(o))==null?void 0:s.flush()},state:o=>n.get(o)})}function eo(e){var o;let t="",{transformKeys:r=[],transformValues:n={}}=e;for(let s=0;s<r.length;s++){let a=r[s],c=n[a].getCurrent();c!==void 0&&(Ke(a,c)||(t+=(t&&" ")+Be(a,c)))}let i=(o=e.get("pathRotation"))==null?void 0:o.get();return i&&(t+=(t&&" ")+Be("rotate",i)),t||"none"}var gn=new Set(["originX","originY","originZ"]),dn=(e,t)=>{var r;return Nt((r=e.get(t))==null?void 0:r.get(),ht[t])},Dr=(e,t,r,n)=>{var s,a;let i,o;if(Vt.has(r)){if(r!=="pathRotation"){let c=(s=t.transformKeys)!=null?s:t.transformKeys=[];((a=t.transformValues)!=null?a:t.transformValues={})[r]=n,c.includes(r)||(c.push(r),c.sort((l,f)=>ot.indexOf(l)-ot.indexOf(f)))}t.get("transform")||(!pn(e)&&!t.get("transformBox")&&Dr(e,t,"transformBox",new Tt("fill-box")),t.set("transform",new Tt("none"),()=>{var c;(c=ae.get(e))==null||c.check(),e.style.transform=eo(t)})),o=t.get("transform")}else gn.has(r)?(t.get("transformOrigin")||t.set("transformOrigin",new Tt(""),()=>{var m,u,x;let c=(m=dn(t,"originX"))!=null?m:"50%",l=(u=dn(t,"originY"))!=null?u:"50%",f=(x=dn(t,"originZ"))!=null?x:0;e.style.transformOrigin=`${c} ${l} ${f}`}),o=t.get("transformOrigin")):It(r)?i=()=>{e.style.setProperty(r,n.getCurrent())}:i=()=>{e.style[r]=Nt(n.getCurrent(),ht[r])};return t.set(r,n,i,o)},ea=e=>pn(e)||le(e),xn=(e,t)=>{if(Vt.has(t))return xi(e,t);let r=getComputedStyle(e),n=It(t)?r.getPropertyValue(t):r[t];return typeof n=="string"&&n.trim()||0},ro=me(Dr,{test:ea,read:xn});function _e(e){return e.replace(/([A-Z])/g,t=>`-${t.toLowerCase()}`)}var no=["transform","opacity","clipPath","filter","offsetDistance","offsetPath","offsetRotate","offsetAnchor"];function ra(e,t){if(!(t in e))return!1;let r=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),t)||Object.getOwnPropertyDescriptor(e,t);return r&&typeof r.set=="function"}var yn=(e,t,r,n,i=r)=>{let o=ra(e,i);!o&&(i.startsWith("data")||i.startsWith("aria"))&&(i=_e(i));let s=ht[r]||ht[i],a=o?()=>{e[i]=Nt(n.get(),ht[r])}:()=>{let c=Nt(n.get(),s);c==null?e.removeAttribute(i):e.setAttribute(i,String(c))};return t.set(r,n,a)};function na(e,t,r,n){return H.render(()=>e.setAttribute("pathLength","1")),r==="pathOffset"?t.set(r,n,()=>{let i=n.get();e.setAttribute("stroke-dashoffset",`${-i}`)}):(t.get("stroke-dasharray")||t.set("stroke-dasharray",new Tt("1 1"),()=>{var s,a,c;let i=(a=(s=t.get("pathLength"))==null?void 0:s.get())!=null?a:1,o=(c=t.get("pathSpacing"))==null?void 0:c.get();e.setAttribute("stroke-dasharray",`${i} ${o!=null?o:1-Number(i)}`)}),t.set(r,n,void 0,t.get("stroke-dasharray")))}var ia=(e,t,r,n)=>r.startsWith("path")&&!Vt.has(r)?na(e,t,r,n):r.startsWith("attr")?yn(e,t,r,n,oo(r)):r==="d"?t.set(r,n,()=>{var s;let o=(s=n.get())==null?void 0:s.replace(/path\(|["')]/g,"");o===void 0?e.removeAttribute(r):e.setAttribute(r,o)}):(Vt.has(r)||gn.has(r)||It(r)||r in e.style?Dr:yn)(e,t,r,n),oa=(e,t)=>{var r,n,i;return Vt.has(t)?((r=ht[t])==null?void 0:r.default)||0:It(t)||no.includes(t)?xn(e,t)||e.getAttribute(_e(t))||0:(t=oo(t),(i=(n=e.getAttribute(_e(t)))!=null?n:e.getAttribute(t))!=null?i:void 0)},io=me(ia,{test:le,read:oa});function oo(e){return e.replace(/^attr([A-Z])/,(t,r)=>r.toLowerCase())}function so({top:e,left:t,right:r,bottom:n}){return{x:{min:t,max:r},y:{min:e,max:n}}}function ao(e,t){if(!t)return e;let r=t({x:e.left,y:e.top}),n=t({x:e.right,y:e.bottom});return{top:r.y,left:r.x,bottom:n.y,right:n.x}}function fo(e,t){return so(ao(e.getBoundingClientRect(),t))}var sa={},aa=e=>le(e)?io:ro,bn=class{constructor(t,r){this.effect=t,this.current=r,this.KeyframeResolver=Ar}getValue(t){return this.effect.get(this.current,t)}readValue(t,r){return this.effect.read(this.current,t,r)}render(){this.effect.flush(this.current)}measureViewportBox(){return fo(this.current)}getProps(){return sa}};function Tn(e,t,r,n){var o;if((o=ct.current)==null||o.track(e),n)return Vr(s=>n.getValue(s,null),t,r,n);let i=aa(e);return We(i,e,t,r,new bn(i,e))}var Sn=me((e,t,r,n)=>t.set(r,n,()=>{e[r]=n.get()}),{test:e=>Bt(e),read:(e,t)=>{let r=e[t];return typeof r=="string"||typeof r=="number"?r:void 0}});function je(e,t,r){let n=$t(e)?e:Dt(e);return n.run(Sr("",n,t,r)),n.animation}var vn=new WeakMap;var ue={current:null},An={current:!1};var fa=typeof window!="undefined";function Mn(){if(An.current=!0,!!fa)if(window.matchMedia){let e=window.matchMedia("(prefers-reduced-motion)"),t=()=>ue.current=e.matches;e.addEventListener("change",t),t()}else ue.current=!1}function Vn(e=.1,{startDelay:t=0,from:r=0,ease:n,grid:i}={}){let o={};return(s,a)=>{let c=o[a];if(!c){let[m,u]=i||[1/0,1],x=Math.min(m,a)-1,A=Math.max(u,Math.ceil(a/m))-1,S=typeof r=="number",b=r==="first"?0:r==="last"?1:.5,E=S?r%m:x*b,P=S?Math.floor(r/m):A*b;c=o[a]=[];for(let V=0;V<a;V++){let w=V%m,B=Math.floor(V/m),N=Math.min(w,x-w),g=Math.min(B,A-B);if(r==="random"){let v=Math.random()*(V+1)|0;c[V]=c[v],c[v]=V}else c[V]=r==="edges"?Math.min(x?N:g,A?g:N):Math.hypot(w-E,B-P)}c.push(i?Math.max(...c):a)}let l=e*c[s],f=e*c[a];return n&&f&&(l=Pt(n)(l/f)*f),t+l}}function ze(e){return typeof e=="object"&&!Array.isArray(e)}function wr(e,t,r,n){return e==null?[]:typeof e=="string"&&ze(t)?hn(e,r,n):e instanceof NodeList?Array.from(e):Array.isArray(e)?e.filter(i=>i!=null):[e]}function co(e,t,r){return e*(t+1)+r*t}function En(e,t){if(t.has(e))return t.get(e);let[,r,n]=e.match(/^(.+?)([+-][\d.]+)$/)||[];return t.has(r)?Math.max(0,t.get(r)+parseFloat(n)):void 0}function lo(e,t,r,n){var i;return typeof t=="number"?t:t.startsWith("-")||t.startsWith("+")?Math.max(0,e+parseFloat(t)):t==="<"?r:t.startsWith("<")?Math.max(0,r+parseFloat(t.slice(1))):(i=En(t,n))!=null?i:e}function ca(e,t,r){for(let n=0;n<e.length;n++){let i=e[n];i.at>t&&i.at<r&&(St(e,i),n--)}}function mo(e,t,r,n,i,o){ca(e,i,o);for(let s=0;s<t.length;s++)e.push({value:t[s],at:it(i,o,n[s]),easing:Me(r,s)})}function uo(e,t,r=0){let n=t+1+t*r;for(let i=0;i<e.length;i++)e[i]=e[i]/n}function po(e,t){return e.at===t.at?e.value===null?1:t.value===null?-1:0:e.at-t.at}var la="easeInOut",ma=20;function xo(e,{defaultTransition:t={},...r}={},n,i,o){let s=t.duration||.3,a=new Map,c=new Map,l={},f=new Map,m=0,u=0,x=0,A=(E,P)=>{let V=P,w=B=>typeof B=="number"?P+B:lo(u,B,m,f);for(let B=0;B<E.length;B++){let N=E[B];if(typeof N=="string"){f.set(N,u);continue}else if(!Array.isArray(N)){let k=N.at===void 0?u:w(N.at);"sequence"in N?(m=u=k,u=A(N.sequence,k),m=k,V=Math.max(V,u)):f.set(N.name,k);continue}let[g,v,z={}]=N;z.at!==void 0&&(u=w(z.at));let U=0,nt=(k,G,Q,he=0,de=0)=>{let Y=ua(k),{delay:Ut=0,times:L=bt(Y),type:h=t.type||"keyframes",repeat:p,repeatType:y,repeatDelay:d=0,...M}=G,{ease:O=t.ease||"easeOut",duration:R}=G;Q.mixer||(Q.mixer=G.mixer);let K=typeof Ut=="function"?Ut(he,de):Ut,C=Y.length,I=zt(h)?h:i==null?void 0:i[h||"keyframes"];if(C<=2&&I){let F=100;if(C===2&&da(Y)){let tt=Y[1]-Y[0];F=Math.abs(tt)}let W={...t,...M};R!==void 0&&(W.duration=J(R));let lt=Pe(W,F,I);O=lt.ease,R=lt.duration}R!=null||(R=s);let $=u+K;L.length===1&&L[0]===0&&(L[1]=1);let _=L.length-Y.length;if(_>0&&Re(L,_),Y.length===1&&Y.unshift(null),p&&p<ma){let F=R>0?d/R:0;R=co(R,p,d);let W=[...Y],lt=[...L];O=Array.isArray(O)?[...O]:[O];let tt=[...O],kt=y==="reverse"||y==="mirror",st=W,Ue=tt;kt&&(st=[...W].reverse(),y==="reverse"&&(Ue=[...tt].reverse().map(wt=>typeof wt=="function"?Gt(wt):wt)));for(let wt=0;wt<p;wt++){let wn=kt&&wt%2===0,On=wn?st:W,Ao=wn?Ue:tt,Pn=(wt+1)*(1+F);F>0&&(Y.push(Y[Y.length-1]),L.push(Pn),O.push("linear")),Y.push(...On);for(let ge=0;ge<On.length;ge++)L.push(lt[ge]+Pn),O.push(ge===0?"linear":Me(Ao,ge-1))}uo(L,p,F)}let D=$+R;mo(Q,Y,O,L,$,D),U=Math.max(K+R,U),x=Math.max(D,x)};if($t(g)){let k=ho(g,c);nt(v,z,go("default",k))}else{let k=wr(g,v,n,l),G=k.length;for(let Q=0;Q<G;Q++){v=v,z=z;let he=k[Q],de=ho(he,c);for(let Y in v)nt(v[Y],pa(z,Y),go(Y,de),Q,G)}}m=u,u+=U,V=Math.max(V,u)}return V};A(e,0),o&&(o.duration=x,o.labels=f);let{type:S,...b}=t;return c.forEach((E,P)=>{for(let V in E){let w=E[V];w.sort(po);let B=[],N=[],g=[];for(let z=0;z<w.length;z++){let{at:U,value:nt,easing:k}=w[z];B.push(nt),N.push(dt(0,x,U)),g.push(k||"easeOut")}N[0]!==0&&(N.unshift(0),B.unshift(B[0]),g.unshift(la)),N[N.length-1]!==1&&(N.push(1),B.push(null)),a.has(P)||a.set(P,{keyframes:{},transition:{}});let v=a.get(P);v.keyframes[V]=B,v.transition[V]={...b,duration:x,ease:g,times:N,mixer:w.mixer||t.mixer,...r}}}),a}function ho(e,t){return!t.has(e)&&t.set(e,{}),t.get(e)}function go(e,t){return t[e]||(t[e]=[]),t[e]}function ua(e){return Array.isArray(e)?e:[e]}function pa(e,t){return e&&e[t]?{...e,...e[t]}:{...e}}var ha=e=>typeof e=="number",da=e=>e.every(ha);function ga(e,t){return $t(e)||typeof e=="number"||typeof e=="string"&&!ze(t)}function Or(e,t,r,n){var o;let i=[];if(ga(e,t))i.push(je(e,ze(t)&&t.default||t,r&&(r.default||r)));else{if(e==null)return i;let s=wr(e,t,n),a=s.length;for(let c=0;c<a;c++){let l=s[c],f={...r};"delay"in f&&typeof f.delay=="function"&&(f.delay=f.delay(c,a)),l instanceof Element?i.push(...Tn(l,t,f,vn.get(l))):i.push(...We((o=un(l))!=null?o:Sn,l,t,f))}}return i}function yo(e,t,r,n){var c,l;let i=[],o=e.map(f=>{if(Array.isArray(f)&&typeof f[0]=="function"){let m=f[0],u=Dt(0);return u.on("change",m),f.length===1?[u,[0,1]]:f.length===2?[u,[0,1],f[1]]:[u,f[1],f[2]]}return f}),s=xo(o,t,r,{spring:At},n),a=(l=t==null?void 0:t.reduceMotion)!=null?l:(c=t==null?void 0:t.defaultTransition)==null?void 0:c.reduceMotion;return s.forEach(({keyframes:f,transition:m},u)=>{i.push(...Or(u,f,{...m,reduceMotion:a}))}),i}var bo=0;function pe({repeat:e=0,repeatDelay:t=0,repeatType:r="loop",delay:n=0},i,o,s){let a=i+t,c=s===void 0;if(c){let l=Math.max(0,o-n);s=a&&l>0?Math.min(e,Math.ceil(l/a-1e-9)-1):0,o=Math.min(l-s*a,i)}return r!=="loop"&&s%2&&(o=i-o),[s,c?o:n+s*a+o]}function xa(e,t){let r=[...e],n=typeof r[0]=="function"?Math.max(1,r.length-1):2;return r[n]={...r[n],at:t},r}var To=(e,t)=>t===void 0?e:{name:e,at:t};function So(e){e.pause(),e.time=0,e.stop()}var $e=class e{constructor(t=[],r={},n){this.options=r,this.entries=[],this.repeatIndex=0,this.prevTime=0,this.markers=[],this.labels=new Map,this.totalDuration=0,this.isDirty=!1,this.isDone=!1,this.isRebuilding=!1,this.playbackSpeed=1,this.motionScope=ct.current,this.isKilled=!1,this.isWrapped=!1,this.stop=()=>{var i;this.flush(),(i=this.group)==null||i.stop()},this.isPaused=r.autoplay===!1,this.newFinished(),t.forEach(i=>this.add(i)),n?(this.isDirty=!1,this.isWrapped=!0,this.group=new ce(n),this.watch()):(this.invalidate(),this.flush())}add(t,r){return t instanceof e&&t.adopt(this),this.push({item:t,at:r})}call(t,r){return this.push({item:t,at:r,marker:{name:"_m"+bo++,time:0,callback:t}})}addPause(t,r){return this.push({item:r||{},at:t,marker:{name:"_m"+bo++,time:0,callback:r,pause:!0}})}move(t,r){return this.entries.forEach(n=>{n.item===t&&(n.at=r)}),this.invalidate()}remove(t){return t instanceof e&&(t.parent=void 0),this.entries=this.entries.filter(r=>r.item!==t),this.invalidate()}clear(){return this.entries=[],this.invalidate()}getLabelTime(t){return this.flush(),this.labels.get(t)}seek(t){return this.time=this.resolve(t),this}playTo(t){let r=this.resolve(t),n=this.iterationDuration,i=this.time,[o]=pe(this.options,n,i),s=pe(this.options,n,r,o)[1],a=Math.abs(this.speed);return this.speed=s<i?-a:a,this.stopAt=r,this.clock||this.invalidate(),this.play(),this}reverse(){return this.speed=-this.speed,this.play(),this}get progress(){return this.duration?this.time/this.duration:0}set progress(t){this.time=t*this.duration}get time(){var t,r;return(r=(t=this.active())==null?void 0:t.time)!=null?r:0}set time(t){this.flush(),this.prevTime=t,this.group&&(this.group.time=t),this.repeatIndex=this.currentRepeat()}get speed(){return this.playbackSpeed}set speed(t){this.playbackSpeed=t,this.group&&(this.group.speed=t)}get duration(){return this.flush(),this.isWrapped?this.group.duration:this.totalDuration}get iterationDuration(){return this.flush(),this.isWrapped?this.group.iterationDuration:this.totalDuration}get state(){var t,r;return(r=(t=this.active())==null?void 0:t.state)!=null?r:"idle"}get startTime(){var t,r;return(r=(t=this.active())==null?void 0:t.startTime)!=null?r:null}play(){var t;this.flush(),this.isPaused=!1,(t=this.group)==null||t.play(),this.isDone&&(this.newFinished(),this.watch())}pause(){var t;this.flush(),this.isPaused=!0,(t=this.group)==null||t.pause()}cancel(){var t;this.flush(),(t=this.group)==null||t.cancel()}complete(){var t;this.flush(),(t=this.group)==null||t.complete()}attachTimeline(t){var r;return this.flush(),this.scrollTimeline=t,this.detachScroll=(r=this.group)==null?void 0:r.attachTimeline(t),()=>{var n;this.scrollTimeline=void 0,(n=this.detachScroll)==null||n.call(this)}}then(t,r){return this.finished.then(t,r)}active(){var t;return this.flush(),(t=this.group)!=null&&t.animations.length?this.group:void 0}push(t){return this.entries.push(t),this.invalidate()}invalidate(){return this.parent?this.parent.invalidate():this.isDirty||(this.isDirty=!0,queueMicrotask(()=>this.flush())),this}flush(){this.isDirty&&!this.parent&&!this.isKilled&&this.build()}adopt(t){this.group&&(So(this.group),this.group=void 0),this.isDirty=!1,this.parent=t}build(){var U,nt;let t=this.isWrapped?this.group.iterationDuration:this.totalDuration;this.isDirty=!1,this.isWrapped=!1;let r=this.group,n=0;r&&(this.isRebuilding=!0,this.scrollTimeline?((U=this.detachScroll)==null||U.call(this),r.cancel()):(n=r.animations.length?r.time:0,So(r)),this.isRebuilding=!1);let{defaultTransition:i,onComplete:o,onUpdate:s,onRepeat:a,onReverseComplete:c,autoplay:l,scope:f,...m}=this.options,u={};(f==null?void 0:f.reduceMotion)!==void 0&&(u.reduceMotion=f.reduceMotion),(f==null?void 0:f.skipAnimations)!==void 0&&(u.skipAnimations=f.skipAnimations),Object.assign(u,m);let x=new Map,A={},S=ct.current;ct.current=this.motionScope;let b;try{b=yo(this.toSequence(x),{defaultTransition:i,...u},f,A)}finally{ct.current=S}let E=A.labels,P=(nt=u.duration)!=null?nt:A.duration,V=A.duration?P/A.duration:1;if(E.forEach((k,G)=>E.set(G,k*V)),this.markers=[],x.forEach((k,G)=>{k.time=E.get(G),E.delete(G),P=Math.max(P,k.time),this.markers.push(k)}),this.markers.sort((k,G)=>k.time-G.time),this.labels=E,this.totalDuration=P,this.clock=this.clockAnimation=void 0,this.markers.length||this.stopAt!==void 0||s||a){let k=this.clock=Dt(0);k.on("change",G=>k===this.clock&&this.onClock(G)),b.unshift(this.clockAnimation=je(k,[0,P],{...u,duration:P,ease:"linear"}))}let w=this.group=new ce(b),{delay:B=0,repeat:N=0,repeatDelay:g=0}=this.options,[v,z]=pe(this.options,t,n);n>B&&(n=pe(this.options,P,Math.min(z,P),v)[1]),this.isDone&&n<B+(N+1)*(P+g)-g&&this.newFinished(),this.scrollTimeline?this.detachScroll=w.attachTimeline(this.scrollTimeline):(w.speed=this.playbackSpeed,this.isPaused&&w.pause(),n&&(w.time=n)),this.repeatIndex=this.currentRepeat(),this.prevTime=n||-1,this.watch()}toSequence(t){return this.entries.map(({item:r,at:n,marker:i})=>i?(t.set(i.name,i),To(i.name,n)):r instanceof e?{sequence:r.toSequence(t),at:n}:typeof r=="string"?To(r,n):n===void 0?r:Array.isArray(r)?xa(r,n):{...r,at:n})}resolve(t){var r;return this.flush(),typeof t=="number"?t:(r=En(t,this.labels))!=null?r:this.time}currentRepeat(){var t,r;return pe(this.options,this.totalDuration,(r=(t=this.clockAnimation)==null?void 0:t.time)!=null?r:0)[0]}onClock(t){let r=this.prevTime;if(this.prevTime=t,this.isRebuilding)return;let{onUpdate:n,onRepeat:i,repeatType:o="loop"}=this.options;n==null||n(t);let s=this.currentRepeat(),a=s>this.repeatIndex?1:-1;for(;s!==this.repeatIndex;){let c=this.speed>0==(o==="loop"||!(this.repeatIndex%2)),l=c?this.totalDuration:0;if(this.cross(r,l))return;this.repeatIndex+=a,i==null||i(),r=o==="loop"?c?-1:1/0:l}this.cross(r,t)}cross(t,r){var s;if(t===r)return;let n=r>t,i=a=>n?a>t&&a<=r:a<t&&a>=r,o=n?this.markers:[...this.markers].reverse();for(let a of o)if(i(a.time)&&((s=a.callback)==null||s.call(a,n?1:-1),a.pause))return this.pauseAt(a.time);if(this.stopAt!==void 0&&i(this.stopAt))return this.pauseAt(this.stopAt),this.stopAt=void 0,!0}pauseAt(t){return this.pause(),this.time=pe(this.options,this.totalDuration,t,this.repeatIndex)[1],!0}watch(){let t=this.group;t.finished.then(()=>{if(t!==this.group||this.isDone)return;this.isDone=!0;let{onComplete:r,onReverseComplete:n}=this.options,i=this.speed<0&&n||r,o=this.resolveFinished;i==null||i(),o()})}newFinished(){var n;this.isDone=!1,this.finished=new Promise(i=>{this.resolveFinished=i});let{scope:t}=this.options,r=(n=this.motionScope)==null?void 0:n.add(()=>{this.isKilled=!0,this.stop()});t==null||t.animations.push(this),this.finished.then(()=>{r==null||r(),t&&St(t.animations,this)})}};function ya(e){return Array.isArray(e)&&e.some(t=>Array.isArray(t)||(t==null?void 0:t.sequence))}function vo(e={}){let{scope:t,reduceMotion:r,skipAnimations:n}=e;function i(o,s,a){var m,u,x,A;let c=(m=ct.current)==null?void 0:m.transition,l={};r!==void 0&&(l.reduceMotion=r),n!==void 0&&(l.skipAnimations=n);let f;if(ya(o)){let S={...l,...s,scope:t};c&&(S.defaultTransition={...c,...S.defaultTransition}),S.reduceMotion=(A=(x=s==null?void 0:s.reduceMotion)!=null?x:(u=S.defaultTransition)==null?void 0:u.reduceMotion)!=null?A:r,f=new $e(o,S)}else{let{onComplete:S,...b}=a||{},E={...l,...c,...b},{onUpdate:P}=b,V=typeof o=="number"||typeof o=="string"&&(typeof s=="string"||Array.isArray(s))?[P||(()=>{}),Array.isArray(s)?s:[o,s],{...E,onUpdate:void 0}]:[o,s,E];f=new $e([V],{...l,onComplete:S,scope:t},Or(o,s,E,t))}return f}return i}var Dn=Object.assign(vo(),{addEffect:mn,removeEffect:Mr});return Oo(ba);})();
+</script>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================================================
+     1. 常量与小工具
+     ============================================================ */
+  const KEY = 'sets.v1';
+  const DEFAULT_SETS = 15;
+  const MAX_EX = 10;      // 最多动作数
+  const MAX_SETS = 50;    // 单个动作最多组数
+  const MAX_REPS = 999;
+  // 第一次打开计划编辑时的示例（与需求中的例子一致）
+  const TEMPLATE = [
+    { name: '俯卧撑', sets: 4, reps: 15 },
+    { name: '深蹲', sets: 6, reps: 20 },
+    { name: '仰卧起坐', sets: 5, reps: 20 },
+  ];
+  const MINI_ICON = {
+    up: '<svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+    down: '<svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+    del: '<svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  };
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const node = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const pad = (n, width) => String(n).padStart(width, '0');
+
+  const clampInt = (value, min, max, fallback) => {
+    // 空值一律当作“没填”，不要把 null 当成 0
+    if (value === null || value === undefined || value === '') return fallback;
+    const n = Math.round(Number(value));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  };
+  const formatDuration = (ms) => {
+    const total = Math.floor(ms / 1000);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return (h ? `${h}:${pad(m, 2)}` : String(m)) + ':' + pad(s, 2);
+  };
+
+  /* ============================================================
+     动效：Framer Motion（framer-motion/dom，已内嵌为 window.Motion）
+     所有位移、缩放、透明度的变化都从这里出去，曲线按“运动目的”选择。
+     ============================================================ */
+  const M = window.Motion;
+  const hasMotion = !!(M && typeof M.animate === 'function');
+  const REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const motionOn = () => hasMotion && !REDUCED.matches;
+
+  const EASE = {
+    out: [0.22, 1, 0.36, 1],     // 柔和减速：一般进入、颜色变化
+    expo: [0.16, 1, 0.3, 1],     // 急起缓停：数字滚动、错峰入场
+    inout: [0.65, 0, 0.35, 1],   // 两头都缓：状态切换
+    in: [0.55, 0, 0.85, 0.35],   // 加速离场
+  };
+  // 弹簧按阻尼比换算而来：过冲约 4%（按钮回弹、数字落定）与 3%（进度条落回），只留一点点“回弹感”
+  const SPRING = {
+    press: { type: 'spring', stiffness: 576, damping: 33.6 },
+    tick: { type: 'spring', stiffness: 520, damping: 34 },
+  };
+  const tween = (duration, ease, extra) => Object.assign({ duration, ease }, extra);
+
+  // 统一入口：引擎不可用、或系统要求“减少动态效果”时直接返回，页面照常工作
+  const animate = (target, keyframes, options) => {
+    if (!motionOn() || !target) return null;
+    try { return M.animate(target, keyframes, options) || null; } catch (err) { return null; }
+  };
+  // 动画结束后的收尾。引擎的完成通知在后台标签页可能迟迟不来，所以另加一个兜底定时器
+  const after = (controls, fallbackMs, done) => {
+    if (!controls) { done(); return; }
+    let fired = false;
+    const once = () => { if (!fired) { fired = true; done(); } };
+    try { controls.then(once, once); } catch (err) { once(); }
+    setTimeout(once, fallbackMs);
+  };
+  // 立刻停掉元素上正在跑的动画（主要用于数字条需要直接跳位的时候）
+  const stopAnimations = (target) => {
+    if (target.getAnimations) target.getAnimations().forEach((a) => { try { a.cancel(); } catch (err) { /* 已结束 */ } });
+  };
+
+  /* 按压反馈：按下快速收缩，松开用弹簧回弹。鼠标、触摸、键盘（空格/回车）走同一套 */
+  const pressed = new Set();
+  const pressScale = (button, down) => animate(button, { scale: down ? (parseFloat(button.dataset.press) || 0.96) : 1 }, down ? tween(0.09, EASE.out) : SPRING.press);
+  const releasePressed = () => { pressed.forEach((b) => pressScale(b, false)); pressed.clear(); };
+  document.addEventListener('pointerdown', (e) => {
+    const button = e.target instanceof Element && e.target.closest('[data-press]');
+    if (!button || button.disabled || e.button > 0) return;
+    pressed.add(button);
+    pressScale(button, true);
+  });
+  ['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, releasePressed));
+  window.addEventListener('blur', releasePressed);
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || (e.code !== 'Space' && e.key !== 'Enter')) return;
+    const button = document.activeElement;
+    if (button && button.dataset && button.dataset.press !== undefined && !button.disabled) { pressed.add(button); pressScale(button, true); }
+  });
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.key === 'Enter') releasePressed(); });
+  // 电脑上：悬停主按钮时箭头轻轻右移
+  $$('.btn .ic-arrow').forEach((icon) => {
+    const button = icon.closest('.btn');
+    button.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') animate(icon, { x: 3 }, tween(0.4, EASE.out)); });
+    button.addEventListener('pointerleave', () => animate(icon, { x: 0 }, SPRING.press));
+  });
+
+  /* ============================================================
+     2. 本地存储
+     ============================================================ */
+  const storage = {
+    ok: true, // 浏览器是否允许写入（隐私模式/受限内嵌框架里可能不行）
+    read() {
+      let raw = null;
+      try { raw = localStorage.getItem(KEY); } catch (err) { this.ok = false; return null; }
+      try { return JSON.parse(raw || 'null'); } catch (err) { return null; }
+    },
+    write(data) {
+      try { localStorage.setItem(KEY, JSON.stringify(data)); this.ok = true; }
+      catch (err) { this.ok = false; }
+    },
+  };
+
+  /* ============================================================
+     3. 状态
+     ============================================================ */
+  let state = { plan: null, session: null, ui: { view: 'home' }, defaults: { sets: DEFAULT_SETS, reps: null } };
+  let view = 'home';
+  let uidCounter = 0;
+  const nextId = () => `${Date.now().toString(36)}${(uidCounter++).toString(36)}`;
+
+  const cleanName = (name, i) => (typeof name === 'string' ? name.trim().slice(0, 20) : '') || `动作 ${i + 1}`;
+  // 训练中的动作：名称必填（留空则自动命名），组数至少 1，次数留空或填 0 表示不设计数
+  const hasTarget = (reps) => reps !== null && reps !== undefined && reps !== '' && Number(reps) > 0;
+  const cleanExercise = (e, i) => ({
+    name: cleanName(e && e.name, i),
+    sets: clampInt(e && e.sets, 1, MAX_SETS, 1),
+    reps: hasTarget(e && e.reps) ? clampInt(e.reps, 1, MAX_REPS, null) : null,
+  });
+  const cleanPlan = (rows) => (Array.isArray(rows) ? rows : []).map(cleanExercise);
+  // 默认训练：总共几组、每组几个。次数留空表示不设计数（做完一组自己点）
+  const cleanDefaults = (d) => ({
+    sets: clampInt(d && d.sets, 1, MAX_SETS, DEFAULT_SETS),
+    reps: hasTarget(d && d.reps) ? clampInt(d.reps, 1, MAX_REPS, null) : null,
+  });
+
+  function cleanSession(s) {
+    if (!s || typeof s !== 'object' || !Array.isArray(s.ex) || !s.ex.length) return null;
+    const ex = s.ex.slice(0, MAX_EX).map(cleanExercise);
+    const done = ex.map((e, i) => clampInt(Array.isArray(s.done) ? s.done[i] : 0, 0, e.sets, 0));
+    return {
+      mode: s.mode === 'plan' ? 'plan' : 'simple',
+      ex, done,
+      startedAt: Number.isFinite(+s.startedAt) && +s.startedAt > 0 ? +s.startedAt : Date.now(),
+      elapsed: Math.max(0, +s.elapsed || 0),
+      finishedAt: Number.isFinite(+s.finishedAt) && +s.finishedAt > 0 ? +s.finishedAt : null,
+      tickAt: null, // 计时起点，只在运行期间存在
+    };
+  }
+
+  function loadState() {
+    const raw = storage.read();
+    if (!raw || typeof raw !== 'object') return { plan: null, session: null, ui: { view: 'home' }, defaults: cleanDefaults(null) };
+    // 编辑器里的行保留“原始输入”（次数可能为空字符串）
+    const plan = Array.isArray(raw.plan) ? raw.plan.slice(0, MAX_EX).map((row) => ({
+      id: String((row && row.id) || nextId()),
+      name: row && typeof row.name === 'string' ? row.name.slice(0, 20) : '',
+      sets: clampInt(row && row.sets, 1, MAX_SETS, 3),
+      reps: hasTarget(row && row.reps) ? clampInt(row.reps, 1, MAX_REPS, 15) : row && row.reps === '' ? '' : 15,
+    })) : null;
+    const savedView = raw.ui && typeof raw.ui.view === 'string' ? raw.ui.view : 'home';
+    return { plan, session: cleanSession(raw.session), ui: { view: savedView }, defaults: cleanDefaults(raw.defaults) };
+  }
+
+  function persist() {
+    const s = state.session;
+    // tickAt 只是本标签页的计时起点，不写进共享存储：否则两个标签页会互相触发同步
+    storage.write({ plan: state.plan, session: s && { ...s, tickAt: undefined }, ui: { view }, defaults: state.defaults });
+  }
+
+  // 汇总：总组数、已完成、剩余、当前动作下标（-1 表示全部完成）
+  function summarize(s = state.session) {
+    const total = s.ex.reduce((sum, e) => sum + e.sets, 0);
+    const done = s.done.reduce((sum, n) => sum + n, 0);
+    let cur = -1;
+    s.ex.forEach((e, i) => { if (cur === -1 && s.done[i] < e.sets) cur = i; });
+    return { total, done, left: total - done, cur, complete: cur === -1 };
+  }
+  const activeSession = () => {
+    const s = state.session;
+    return s && !summarize(s).complete ? s : null;
+  };
+
+  /* ============================================================
+     4. 滚动数字
+     ============================================================ */
+  // 找出当前字体里最宽的数字，用它撑开每一列，保证任何数字都不被裁切
+  const WIDE_DIGIT = (() => {
+    const probe = node('span', 'num');
+    probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;font-size:100px;letter-spacing:0';
+    document.body.append(probe);
+    let best = '0', width = 0;
+    for (const d of '0123456789') {
+      probe.textContent = d;
+      if (probe.getBoundingClientRect().width > width) { width = probe.getBoundingClientRect().width; best = d; }
+    }
+    probe.remove();
+    return best;
+  })();
+
+  // flex：健身镜的计数器用。位数变化时也照常滚动——新的高位排在最左边淡入，多出来的高位原地淡出。
+  // 默认不开：主页那三个数字的行为和原来一样（位数变了就直接跳）
+  function createOdometer(root, { flex = false } = {}) {
+    root.classList.add('num');
+    const cols = node('span', 'num-cols');
+    const tail = node('span', 'num-tail');
+    root.append(cols, tail);
+    const columns = [];
+    const retiring = []; // 位数变少时正在淡出的高位
+    const addColumn = (prepend = false) => {
+      const col = node('span', 'dcol');
+      const ghost = node('span', 'dghost', WIDE_DIGIT);
+      const clip = node('span', 'dclip');
+      const strip = node('span', 'dstrip');
+      // 0–9 之后再多放一个 0：进位时正向多滚一格，看起来才像机械计数器
+      for (let d = 0; d <= 10; d++) strip.append(node('span', null, d % 10));
+      col.append(ghost, clip);
+      clip.append(strip);
+      if (prepend) { // 新的高位排在最左边，从 0 开始显示，随后和别的位一起滚到目标数字
+        retiring.splice(0).forEach((c) => c.col.remove());
+        cols.prepend(col);
+        columns.unshift({ col, strip, pos: 0 });
+        animate(col, { opacity: [0, 1] }, tween(0.3, EASE.out));
+      } else {
+        retiring.splice(0).forEach((c) => c.col.remove());
+        cols.append(col);
+        columns.push({ col, strip, pos: 0 });
+      }
+    };
+    const retire = (c) => { // 多出来的高位：原地淡出后再移除，它右边的数字不动
+      retiring.push(c);
+      after(animate(c.col, { opacity: 0 }, tween(0.3, EASE.in)), 400, () => {
+        c.col.remove();
+        const at = retiring.indexOf(c);
+        if (at !== -1) retiring.splice(at, 1);
+      });
+    };
+    // pos 表示数字条停在第几格
+    const jump = (c, pos) => { // 直接跳过去（新建、重置、进位前的归位）
+      const running = c.running;
+      c.running = null;
+      if (running) running.stop(); // 这一位还在滚：先让引擎真正停下。只取消浏览器动画的话，引擎会用脚本把这一段滚完
+      stopAnimations(c.strip);
+      const place = () => { c.strip.style.transform = `translateY(-${pos}em)`; };
+      place();
+      if (running) { // 引擎停下之后还会再写一帧：接下来两帧再压回去，跳位才不会被它改回去
+        for (let i = 0; i < 2; i += 1) requestAnimationFrame(() => { if (c.pos === pos) place(); });
+      }
+    };
+    const roll = (c, pos) => { // 滚过去：急起缓停。只有正在滚动的这一位带一点透明度变化，其余数字不动
+      const controls = animate(c.strip, { y: [null, `-${pos}em`] }, tween(0.58, EASE.expo));
+      if (!controls) { jump(c, pos); return; }
+      c.running = controls;
+      animate(c.strip, { opacity: [0.7, 1] }, tween(0.24, EASE.out));
+    };
+    return {
+      el: root,
+      cols,
+      set(value, tailText, { animate: withMotion = true, unit = false } = {}) {
+        const str = String(value);
+        const rollable = withMotion && (columns.length === str.length || (flex && columns.length > 0 && str.length > 0)); // 位数变了默认只能直接跳
+        if (rollable && columns.length !== str.length) { // flex：原来那几位留着照常滚动
+          while (columns.length < str.length) addColumn(true);
+          while (columns.length > str.length) retire(columns.shift());
+        } else {
+          while (columns.length < str.length) addColumn();
+          while (columns.length > str.length) columns.pop().col.remove();
+        }
+        str.split('').forEach((ch, i) => {
+          const c = columns[i];
+          const d = Number(ch);
+          if (!rollable) { c.pos = d; jump(c, d); return; }
+          if (c.pos === 10) { c.pos = 0; jump(c, 0); } // 第 10 格和第 0 格是同一个数字，先归位
+          if (c.pos === d) return;
+          if (c.pos === 9 && d === 0) { c.pos = 10; roll(c, 10); }                 // 9 → 0：进位，正向多滚一格
+          else if (c.pos === 0 && d === 9) { jump(c, 10); c.pos = 9; roll(c, 9); } // 0 → 9：撤销，倒着滚回来
+          else { c.pos = d; roll(c, d); }
+        });
+        tail.textContent = tailText ?? '';
+        tail.hidden = tailText == null;
+        tail.classList.toggle('is-unit', unit);
+      },
+    };
+  }
+
+  // 数字太宽放不下时，按容器宽度等比缩小
+  function fitNum(el) {
+    el.style.fontSize = '';
+    const avail = el.parentElement.clientWidth;
+    if (avail <= 0) return; // 视图还没显示时不处理，显示时会再算一次
+    const need = Array.from(el.children).reduce((w, c) => w + c.getBoundingClientRect().width, 0);
+    if (need > avail && need > 0) {
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      el.style.fontSize = `${Math.floor(base * avail / need)}px`;
+    }
+  }
+
+  // 小数字更新：旧值上浮淡出，新值从下方进入
+  function setRolling(target, value, withMotion = true) {
+    const next = String(value);
+    let current = target.firstElementChild;
+    if (!current) { target.textContent = ''; target.append(node('span', 'roll-v', next)); return; } // 清掉标记里可能残留的文字
+    if (current.textContent === next) return;
+    const prev = current.textContent;
+    current.textContent = next;
+    if (!withMotion || !motionOn()) return;
+    if (prev) {
+      const ghost = node('span', 'roll-g', prev);
+      ghost.setAttribute('aria-hidden', 'true');
+      target.append(ghost);
+      const leaving = animate(ghost, { opacity: [1, 0], y: [null, '-0.55em'] }, tween(0.3, EASE.in));
+      after(leaving, 600, () => ghost.remove());
+    }
+    animate(current, { opacity: [0, 1], y: ['0.55em', '0em'] }, tween(0.42, EASE.expo));
+  }
+
+  const homeNum = createOdometer($('#homeNum'));
+  const bigNum = createOdometer($('#big'));
+  const doneNum = createOdometer($('#doneNum'));
+
+  /* ============================================================
+     5. 元素引用
+     ============================================================ */
+  const app = $('#app');
+  const el = {
+    views: { home: $('#view-home'), train: $('#view-train'), done: $('#view-done'), plan: $('#view-plan'), mirror: $('#view-mirror') },
+
+    homeTagline: $('#homeTagline'), homeCap: $('#homeCap'),
+    homeEdit: $('#homeEdit'), homeEditLabel: $('#homeEditLabel'), homeEditInput: $('#homeEditInput'),
+    homeEditOk: $('#homeEditOk'), homeEditClear: $('#homeEditClear'),
+    homePrimary: $('#homePrimary'), homePrimaryText: $('#homePrimaryText'),
+    homeLinks: $('#homeLinks'), homeAlt: $('#homeAlt'), defaultSub: $('#defaultSub'),
+    planSub: $('#planSub'), planEdit: $('#planEdit'), planAction: $('#planAction'),
+
+    capDone: $('#capDone'), capLeft: $('#capLeft'), ticks: $('#ticks'),
+    exercise: $('#exercise'), exBody: $('#exBody'), exName: $('#exName'), exMeta: $('#exMeta'), exNext: $('#exNext'),
+    tapBtn: $('#tapBtn'), tapLabel: $('#tapLabel'), undoBtn: $('#undoBtn'), live: $('#live'),
+
+    doneMeta: $('#doneMeta'), doneList: $('#doneList'),
+    badgeCircle: $('.badge circle'), badgeCheck: $('.badge path'),
+
+    exList: $('#exList'), addBtn: $('#addBtn'), planSum: $('#planSum'), planStart: $('#planStart'),
+
+    toastLayer: $('#toastLayer'),
+    dialogLayer: $('#dialogLayer'), dialog: $('.dialog', $('#dialogLayer')),
+    dlgTitle: $('#dlgTitle'), dlgBody: $('#dlgBody'),
+    dlgCancel: $('#dlgCancel'), dlgOk: $('#dlgOk'),
+  };
+
+  /* ============================================================
+     6. 反馈：触感、提示条、确认框
+     ============================================================ */
+  const haptic = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (err) { /* 不支持就算了 */ } };
+
+  let toastTimer = 0;
+  function toast(text, ms = 2400) {
+    clearTimeout(toastTimer);
+    el.toastLayer.replaceChildren(node('div', 'toast', text));
+    const t = el.toastLayer.firstElementChild;
+    animate(t, { opacity: [0, 1], y: [-10, 0], scale: [0.96, 1] }, tween(0.46, EASE.expo));
+    toastTimer = setTimeout(() => {
+      const leaving = animate(t, { opacity: 0, y: -6, scale: 0.98 }, tween(0.2, EASE.in));
+      after(leaving, 260, () => t.remove());
+    }, ms);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    el.toastLayer.replaceChildren();
+  }
+
+  let dialogResolve = null;
+  let dialogReturnFocus = null;
+  let dialogClosing = false;
+  const isSheet = () => !!window.matchMedia && window.matchMedia('(max-width: 520px)').matches; // 窄屏上从底部升起，宽屏上居中浮现
+  function ask({ title, body, ok, cancel = '取消' }) {
+    return new Promise((resolve) => {
+      dialogResolve = resolve;
+      el.dlgTitle.textContent = title;
+      el.dlgBody.textContent = body;
+      el.dlgOk.textContent = ok;
+      el.dlgCancel.textContent = cancel;
+      dialogReturnFocus = document.activeElement;
+      el.dialogLayer.hidden = false;
+      el.dialogLayer.style.opacity = '';
+      el.dialog.style.opacity = '';
+      el.dialog.style.transform = '';
+      animate(el.dialogLayer, { opacity: [0, 1] }, tween(0.24, EASE.out));
+      animate(el.dialog, isSheet() ? { opacity: [0, 1], y: [48, 0] } : { opacity: [0, 1], scale: [0.965, 1], y: [14, 0] }, tween(0.46, EASE.expo));
+      el.dlgCancel.focus();
+    });
+  }
+  function closeDialog(result) {
+    if (el.dialogLayer.hidden || dialogClosing) return;
+    const finish = () => {
+      dialogClosing = false;
+      el.dialogLayer.hidden = true;
+      el.dialogLayer.style.opacity = '';
+      el.dialog.style.opacity = '';
+      el.dialog.style.transform = '';
+      const resolve = dialogResolve;
+      dialogResolve = null;
+      if (resolve) resolve(result);
+      const target = dialogReturnFocus;
+      if (target && target.isConnected && target.offsetParent !== null) target.focus({ preventScroll: true });
+    };
+    dialogClosing = true;
+    const backdrop = animate(el.dialogLayer, { opacity: 0 }, tween(0.18, EASE.in));
+    animate(el.dialog, isSheet() ? { opacity: 0, y: 24 } : { opacity: 0, scale: 0.98, y: 8 }, tween(0.18, EASE.in));
+    after(backdrop, 220, finish);
+  }
+  el.dlgCancel.addEventListener('click', () => closeDialog(false));
+  el.dlgOk.addEventListener('click', () => closeDialog(true));
+  el.dialogLayer.addEventListener('click', (e) => { if (e.target === el.dialogLayer) closeDialog(false); });
+
+  /* ============================================================
+     7. 视图切换
+     ============================================================ */
+  const RENDER = {}; // 各视图的渲染函数，下面依次填入
+
+  // 进入：元素按 data-delay（毫秒）错峰出现；完成页的圆环与对勾依次“画”出来
+  function playEntrance(section) {
+    if (!motionOn()) return;
+    $$('[data-in]', section).forEach((item) => {
+      const delay = (Number(item.dataset.delay) || 0) / 1000;
+      if (item.dataset.in === 'rise') animate(item, { opacity: [0, 1], y: [14, 0] }, tween(0.68, EASE.expo, { delay }));
+      else animate(item, { opacity: [0, 1] }, tween(0.45, EASE.out, { delay }));
+    });
+    if (section === el.views.done) {
+      // 圆环从 12 点方向画一圈；对勾等圆环闭合后一记快速勾画（约 0.24 秒），不留悬空的半截。
+      // 起止值必须写成纯数字：写成“从当前值出发”会读到带 px 的字符串，对不上就瞬间跳到终点
+      animate(el.badgeCircle, { strokeDashoffset: [212, 0] }, tween(0.7, EASE.inout, { delay: 0.08 }));
+      animate(el.badgeCheck, { strokeDashoffset: [44, 0] }, tween(0.2, EASE.out, { delay: 0.78 }));
+    }
+  }
+
+  const leavingTimers = new Map(); // 正在淡出的旧视图 → 收尾定时器
+  function stopLeaving(section) {
+    const timer = leavingTimers.get(section);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    leavingTimers.delete(section);
+    stopAnimations(section);
+    // 淡出结束时引擎会把 opacity: 0 留在内联样式里；不清掉，这个视图下次再显示就是一片黑
+    section.style.opacity = '';
+    section.classList.remove('is-leaving');
+  }
+
+  function showView(name) {
+    markActive(false);
+    const changed = view !== name;
+    view = name;
+    const section = el.views[name];
+    // 旧视图不立刻消失：压在上层快速淡出，新内容在下面错峰进入，切换才有连续感（且不拦截点击）
+    Object.values(el.views).forEach((other) => {
+      if (other === section) return;
+      if (!other.hidden && leavingTimers.size < 3 && motionOn()) {
+        other.classList.add('is-leaving');
+        animate(other, { opacity: 0 }, tween(0.18, EASE.in));
+        leavingTimers.set(other, setTimeout(() => { other.hidden = true; stopLeaving(other); }, 200));
+      } else {
+        other.hidden = true;
+      }
+    });
+    stopLeaving(section);
+    section.style.opacity = '';
+    section.hidden = false;
+    RENDER[name]({ enter: true });
+    if (view !== name) return; // 渲染过程中已经切到了别的视图
+    playEntrance(section);
+    if (name === 'train') {
+      markActive(document.visibilityState === 'visible');
+      if (!storage.ok) toast('这个浏览器无法保存进度，刷新后会丢失', 4000);
+    }
+    syncFullscreen();
+    syncWakeLock();
+    persist();
+    if (changed) $('.scroll', section).scrollTop = 0;
+  }
+
+  /* ============================================================
+     8. 计时（只在训练页可见时累计）
+     ============================================================ */
+  function markActive(on) {
+    const s = state.session;
+    if (!s) return;
+    if (on) {
+      if (!s.tickAt) s.tickAt = Date.now();
+    } else if (s.tickAt) {
+      s.elapsed += Date.now() - s.tickAt;
+      s.tickAt = null;
+      persist();
+    }
+  }
+
+  /* ============================================================
+     9. 训练逻辑
+     ============================================================ */
+  let doneTimer = 0;
+
+  // silent：不切到训练页。AI 健身镜在没有人点「开始训练」时记下第一组，就悄悄把默认训练开起来
+  function startSession(mode, silent = false) {
+    let ex;
+    if (mode === 'plan') {
+      ex = cleanPlan(state.plan);
+      if (!ex.length) return;
+    } else {
+      ex = [{ name: '', sets: state.defaults.sets, reps: state.defaults.reps }];
+    }
+    state.session = {
+      mode, ex, done: ex.map(() => 0),
+      startedAt: Date.now(), elapsed: 0, finishedAt: null, tickAt: null,
+    };
+    persist();
+    if (!silent) showView('train');
+  }
+
+  async function requestStart(mode) {
+    const current = activeSession();
+    if (current) {
+      const i = summarize(current);
+      if (i.done > 0) {
+        const ok = await ask({
+          title: '开始新的训练？',
+          body: `当前训练做到 ${i.done} / ${i.total} 组，开始新的训练会清除这份进度。`,
+          ok: '开始新的',
+        });
+        if (!ok) return;
+      }
+    }
+    startSession(mode);
+  }
+
+  function resetSession() {
+    const s = state.session;
+    if (!s) return;
+    s.done = s.ex.map(() => 0);
+    s.startedAt = Date.now();
+    s.elapsed = 0;
+    s.finishedAt = null;
+    s.tickAt = null;
+    showView('train');
+  }
+
+  async function confirmRestart() {
+    const s = activeSession();
+    if (!s) return;
+    const i = summarize(s);
+    if (i.done > 0) {
+      const ok = await ask({ title: '重新开始？', body: `进度会回到 0 / ${i.total} 组，动作和组数保持不变。`, ok: '重新开始' });
+      if (!ok) return;
+    }
+    resetSession();
+  }
+
+  async function confirmAbandon() {
+    const s = activeSession();
+    if (!s) return;
+    const i = summarize(s);
+    // 还一组都没做时没什么可丢，不必再问
+    if (i.done > 0) {
+      const ok = await ask({ title: '放弃这次训练？', body: `当前进度 ${i.done} / ${i.total} 组会被清除，无法恢复。`, ok: '放弃训练' });
+      if (!ok) return;
+    }
+    state.session = null;
+    showView('home');
+  }
+
+  function completeSet() {
+    const s = state.session;
+    if (!s) return;
+    const i = summarize(s);
+    if (i.complete) return;
+    const gi = i.cur;
+    s.done[gi] += 1;
+    const finishedExercise = s.done[gi] === s.ex[gi].sets;
+    const all = s.ex.every((e, k) => s.done[k] >= e.sets);
+    if (all) {
+      s.finishedAt = Date.now();
+      markActive(false);
+    }
+    persist();
+    haptic(all ? [20, 70, 20, 70, 50] : finishedExercise ? [15, 60, 15] : 12);
+    renderTrain({ pop: true });
+    if (finishedExercise && !all) toast(`${s.ex[gi].name} 完成 · 接下来 ${s.ex[gi + 1].name}`);
+    if (all) {
+      clearTimeout(doneTimer);
+      doneTimer = setTimeout(() => {
+        // 过渡的 0.7 秒里如果用户已经离开训练页，就不要再把人拽回完成页
+        if (state.session === s && summarize(s).complete && view === 'train') {
+          showView('done');
+          // 完成页刚出现的一小会儿忽略点击：“完成一组”多按的那一下，正好会落在同一位置的“返回主页”上
+          el.views.done.classList.add('is-guarded');
+          setTimeout(() => el.views.done.classList.remove('is-guarded'), 650);
+        }
+      }, 700);
+    }
+  }
+
+  function undoSet() {
+    const s = state.session;
+    if (!s) return;
+    for (let i = s.ex.length - 1; i >= 0; i--) {
+      if (s.done[i] > 0) {
+        s.done[i] -= 1;
+        s.finishedAt = null;
+        persist();
+        hideToast(); // “某某完成”的提示已经不成立了
+        if (view === 'done') showView('train');
+        else renderTrain({ unpop: true });
+        haptic(8);
+        return;
+      }
+    }
+  }
+
+  /* ============================================================
+     10. 渲染：正在训练
+     ============================================================ */
+  // 进度条的结构只在进入训练页时建一次，之后每次点击只切换状态，不重建节点
+  const tickRefs = [];
+  function buildTicks() {
+    const s = state.session;
+    const withLabels = s.mode === 'plan' && s.ex.length > 1;
+    const frag = document.createDocumentFragment();
+    tickRefs.length = 0;
+    s.ex.forEach((e) => {
+      const group = node('div', 'tgroup');
+      group.style.flexGrow = e.sets;
+      const bar = node('div', 'tbar');
+      const ticks = [];
+      for (let k = 0; k < e.sets; k++) {
+        const t = node('i', 'tick');
+        bar.append(t);
+        ticks.push(t);
+      }
+      group.append(bar);
+      let label = null, strike = null;
+      if (withLabels) {
+        label = node('div', 'tlabel');
+        strike = node('i', 'strike');
+        const text = node('span', null, e.name);
+        text.append(strike);
+        label.append(text);
+        group.append(label);
+      }
+      frag.append(group);
+      tickRefs.push({ ticks, label, strike });
+    });
+    el.ticks.replaceChildren(frag);
+  }
+
+  const TOKEN = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const TICK_COLOR = { idle: TOKEN('--tick'), next: TOKEN('--tick-next'), done: TOKEN('--acc') };
+
+  // 新完成的一段：轻微闪一下亮色并略微“弹”高（约 1.5 倍），再带着一点回弹落回
+  function popTick(t) {
+    animate(t, { backgroundColor: ['#f6ffda', TICK_COLOR.done] }, tween(0.4, EASE.out));
+    after(animate(t, { scaleY: 1.5 }, tween(0.1, EASE.out)), 140, () => animate(t, { scaleY: 1 }, SPRING.tick));
+  }
+
+  function updateTicks(i, opts = {}) {
+    let at = 0;
+    tickRefs.forEach((g, gi) => {
+      g.ticks.forEach((t) => {
+        const done = at < i.done;
+        const next = done ? 'done' : at === i.done ? 'next' : 'idle';
+        const was = t.dataset.s;
+        t.dataset.s = next;
+        t.classList.toggle('is-done', done);
+        t.classList.toggle('is-next', next === 'next');
+        if (was && was !== next) { // 状态真的变了才动；刚建好的进度条直接就位
+          if (next === 'done' && opts.pop) popTick(t);
+          else if (opts.unpop && at === i.done) animate(t, { backgroundColor: ['#ffffff', TICK_COLOR[next]] }, tween(0.36, EASE.out));
+          else animate(t, { backgroundColor: [TICK_COLOR[was], TICK_COLOR[next]] }, tween(0.36, EASE.out));
+        }
+        at += 1;
+      });
+      if (g.label) {
+        const finished = i.complete || gi < i.cur;
+        const wasFinished = g.label.classList.contains('is-done');
+        g.label.classList.toggle('is-done', finished);
+        g.label.classList.toggle('is-cur', !i.complete && gi === i.cur);
+        if (wasFinished !== finished && !opts.instant) {
+          // 一条细线从左往右划过做完的动作名；撤销时收回
+          if (finished) animate(g.strike, { scaleX: [0, 1] }, tween(0.42, EASE.inout, { delay: 0.16 }));
+          else animate(g.strike, { scaleX: 0 }, tween(0.2, EASE.out));
+        }
+      }
+    });
+    el.ticks.dataset.density = i.total <= 20 ? '1' : i.total <= 40 ? '2' : '3';
+  }
+
+  let exSetNo = null;      // “第几组”那个会滚动的小数字
+  let shownExercise = -1;  // 动作区当前显示的是第几个动作
+  let swapToken = 0;       // 每次切换动作 +1，用来丢弃过期的收尾
+  let bodyFading = false;  // 动作区是否正处于“淡出、等待替换”的状态
+
+  function fillExerciseMeta(e) {
+    el.exMeta.replaceChildren();
+    el.exMeta.append(node('span', null, '第 '), node('b', 'roll'), node('b', 'n', ` / ${e.sets}`), node('span', null, ' 组'));
+    exSetNo = el.exMeta.children[1];
+    if (e.reps !== null) {
+      el.exMeta.append(node('i', 'meta-sep'), node('span', null, '每组'), node('b', 'n', e.reps), node('span', null, ' 次'));
+    }
+  }
+
+  function renderExercise(i, opts = {}) {
+    const s = state.session;
+    const isPlan = s.mode === 'plan';
+    el.exercise.hidden = !isPlan;
+    if (!isPlan) { shownExercise = -1; return; }
+    const gi = i.complete ? s.ex.length - 1 : i.cur;
+    const e = s.ex[gi];
+    const setNo = i.complete ? e.sets : s.done[gi] + 1;
+    const next = i.complete ? null : s.ex[gi + 1];
+
+    const apply = (withMotion) => {
+      shownExercise = gi;
+      el.exName.textContent = e.name;
+      fillExerciseMeta(e);
+      setRolling(exSetNo, setNo, withMotion);
+      // 没有下一个动作时保留这一行的位置，避免切换动作时整块上下跳动
+      el.exNext.classList.toggle('is-blank', !next);
+      el.exNext.replaceChildren(...(next ? ['下一个', node('b', null, next.name)] : []));
+    };
+
+    swapToken += 1;
+    const token = swapToken;
+    // 换了动作：旧内容轻轻上移淡出，新内容从下方进入
+    if (gi !== shownExercise && !opts.instant && motionOn()) {
+      bodyFading = true;
+      const out = animate(el.exBody, { opacity: 0, y: -6 }, tween(0.11, EASE.in));
+      after(out, 130, () => {
+        if (token !== swapToken) return;
+        bodyFading = false;
+        apply(false);
+        animate(el.exBody, { opacity: [0, 1], y: [12, 0] }, tween(0.48, EASE.expo));
+      });
+      return;
+    }
+    apply(!opts.instant && !bodyFading);
+    if (bodyFading) { bodyFading = false; animate(el.exBody, { opacity: 1, y: 0 }, tween(0.3, EASE.expo)); }
+  }
+
+  function renderTrain(opts = {}) {
+    const s = state.session;
+    if (!s) { showView('home'); return; }
+    const i = summarize(s);
+    const width = String(i.total).length;
+    const moving = !opts.instant;
+    bigNum.set(pad(i.done, width), `/ ${i.total}`, { animate: moving });
+    fitNum(bigNum.el);
+    bigNum.el.setAttribute('aria-label', `已完成 ${i.done} 组，共 ${i.total} 组，剩余 ${i.left} 组`);
+    setRolling(el.capDone, i.done, moving);
+    setRolling(el.capLeft, i.left, moving);
+    if (opts.rebuild) buildTicks();
+    updateTicks(i, { ...opts, instant: !moving });
+    renderExercise(i, opts);
+    el.tapLabel.textContent = i.left === 1 ? '完成最后一组' : '完成一组';
+    el.undoBtn.disabled = i.done === 0;
+    const current = s.mode === 'plan' && !i.complete ? `当前动作 ${s.ex[i.cur].name}。` : '';
+    el.live.textContent = `已完成 ${i.done} 组，剩余 ${i.left} 组。${current}`;
+    // 标签页标题带上进度，电脑上切到别的标签也能瞥一眼
+    document.title = `${pad(i.done, width)} / ${i.total} · SETS`;
+  }
+  RENDER.train = () => renderTrain({ instant: true, rebuild: true });
+  let mirrorListener = null;  // mirror.js 订阅的「主页的训练进度有变化」
+  // 健身镜界面由 mirror.js 自己管理，这里只管标题；训练进度变了（别的标签页改了计划、撤销了一组）就告诉它
+  RENDER.mirror = () => {
+    document.title = 'AI 健身镜 · SETS';
+    if (mirrorListener) mirrorListener();
+  };
+
+  /* ============================================================
+     11. 渲染：训练完成
+     ============================================================ */
+  RENDER.done = () => {
+    const s = state.session;
+    if (!s || !summarize(s).complete) { showView(s ? 'train' : 'home'); return; }
+    const i = summarize(s);
+    document.title = `完成 ${i.done} / ${i.total} · SETS`;
+    doneNum.set(String(i.done), `/ ${i.total}`, { animate: false });
+    fitNum(doneNum.el);
+    doneNum.el.setAttribute('aria-label', `全部完成，${i.done} / ${i.total} 组`);
+    el.doneMeta.textContent = `用时 ${formatDuration(s.elapsed)}`;
+    const showList = s.mode === 'plan' && s.ex.length > 1;
+    el.doneList.hidden = !showList;
+    el.doneList.replaceChildren();
+    if (!motionOn()) { // 不做动画时圆环直接画好
+      el.badgeCircle.style.strokeDashoffset = 0;
+      el.badgeCheck.style.strokeDashoffset = 0;
+    }
+    if (!showList) return;
+    // 明细逐行错峰出现，接在前面的元素后面
+    el.doneList.append(...s.ex.map((e, k) => {
+      const li = node('li');
+      li.dataset.in = 'rise';
+      li.dataset.delay = String(300 + Math.min(k, 6) * 40);
+      li.append(node('span', null, e.name), node('i', null, `${e.sets} 组 × ${e.reps === null ? '—' : e.reps} 次`));
+      return li;
+    }));
+  };
+
+  /* ============================================================
+     12. 渲染：训练准备
+     ============================================================ */
+  RENDER.home = () => {
+    document.title = 'SETS · 训练计数器';
+    const s = state.session;
+    const i = s ? summarize(s) : null;
+    const active = i && !i.complete ? i : null;
+    const plan = cleanPlan(state.plan);
+    const planTotal = plan.reduce((sum, e) => sum + e.sets, 0);
+
+    if (active) {
+      el.homeTagline.textContent = '训练进行中';
+      homeNum.set(String(active.done), `/ ${active.total}`, { animate: false });
+      const cap = [`已完成 ${active.done} 组，剩余 ${active.left} 组`];
+      if (s.mode === 'plan') cap.push(` · 当前 ${s.ex[active.cur].name}`);
+      el.homeCap.textContent = cap.join('');
+      el.homePrimaryText.textContent = '继续训练';
+      el.homeLinks.hidden = false;
+    } else {
+      // 设了自定义计划就按计划走；没有计划才是默认训练（可以在大数字上改）
+      el.homeTagline.textContent = plan.length ? '自定义计划' : '默认训练';
+      homeNum.set('0', `/ ${plan.length ? planTotal : state.defaults.sets}`, { animate: false });
+      el.homeCap.textContent = plan.length
+        ? plan.map((e) => `${e.name} ${e.sets} 组 × ${e.reps === null ? '—' : e.reps} 个`).join(' · ')
+        : state.defaults.reps ? `每组 ${state.defaults.reps} 个 · 做完一组，点一下。` : '做完一组，点一下。';
+      el.homePrimaryText.textContent = '开始训练';
+      el.homeLinks.hidden = true;
+    }
+    const usePlan = !active && plan.length > 0;  // 没有进行中的训练、并且设了自定义计划：「开始训练」就是按计划来
+    closeHomeEdit();
+    homeNum.el.classList.toggle('is-editable', !active && !usePlan);
+    homeNum.el.title = active || usePlan ? '' : '双击左边的数字：设置每组几个；点「/ ' + state.defaults.sets + '」：改总组数';
+    homeNum.el.setAttribute('aria-label', active ? `训练进行中，已完成 ${active.done} 组，共 ${active.total} 组`
+      : usePlan ? `自定义计划，共 ${planTotal} 组` : `默认训练，已完成 0 组，共 ${state.defaults.sets} 组`);
+    fitNum(homeNum.el);
+    el.homeAlt.hidden = !active;
+    el.defaultSub.textContent = state.defaults.reps
+      ? `${state.defaults.sets} 组 · 每组 ${state.defaults.reps} 个`
+      : `${state.defaults.sets} 组 · 不设计划，只数组数`;
+
+    el.planSub.replaceChildren();
+    if (plan.length) {
+      el.planSub.append(plan.map((e) => `${e.name} ${e.sets}×${e.reps === null ? '—' : e.reps}`).join(' · ') + ' · ');
+      el.planSub.append(node('b', null, `共 ${planTotal} 组`));
+      el.planEdit.hidden = false;
+      el.planAction.textContent = '开始';
+    } else {
+      el.planSub.textContent = '设置每个动作的组数和次数';
+      el.planEdit.hidden = true;
+      el.planAction.textContent = '创建';
+    }
+  };
+
+  /* ============================================================
+     12b. 默认训练的设置：改总组数、设置每组几个
+     主页没有进行中的训练时，大数字是「已完成 / 总组数」（0 / 15）。
+     点右边的「/ 15」改总组数；双击左边的 0，它偏一下头，让你填每组几个，
+     确定后这个数字飞进 0 里。健身镜按这个数自动完成一组，完成的组也写回这里。
+     ============================================================ */
+  let homeEditKind = '';  // 'sets' | 'reps'；空 = 没在编辑
+  const homeZero = () => homeNum.cols.firstElementChild;  // 左边那个「已完成组数」的数字位
+
+  // 左边的数字偏一下头，像人在打量你；deg 为 0 时回到正位
+  function tiltZero(deg) {
+    const col = homeZero();
+    if (!col) return;
+    if (deg === 0) col.style.transform = '';
+    animate(col, deg === 0 ? { rotate: 0 } : { rotate: [0, deg * 1.4, deg] }, tween(deg === 0 ? 0.45 : 0.5, EASE.out));
+    if (deg === 0) setTimeout(() => { if (!homeEditKind && col) col.style.transform = ''; }, 600);  // 引擎会把终点留在行内样式里，回头再清掉
+  }
+
+  function openHomeEdit(kind) {
+    const d = state.defaults;
+    homeEditKind = kind;
+    el.homeEditLabel.textContent = kind === 'sets' ? '共几组' : '每组几个';
+    el.homeEditInput.max = String(kind === 'sets' ? MAX_SETS : MAX_REPS);
+    el.homeEditInput.placeholder = kind === 'sets' ? String(d.sets) : '不限';
+    el.homeEditInput.value = kind === 'sets' ? String(d.sets) : d.reps == null ? '' : String(d.reps);
+    el.homeEditClear.hidden = kind !== 'reps' || d.reps == null;
+    el.homeEdit.hidden = false;
+    if (kind === 'reps') tiltZero(-12);
+    el.homeEditInput.focus();
+    el.homeEditInput.select();
+  }
+
+  function closeHomeEdit() {
+    if (!homeEditKind) return;
+    homeEditKind = '';
+    el.homeEdit.hidden = true;
+    el.homeEditInput.value = '';
+    tiltZero(0);
+  }
+
+  // 填的数字飞进左边的 0 里：缩小、变淡；落进去时 0 轻轻亮一下
+  function mergeIntoZero(text, from, to) {
+    const ghost = node('span', 'hero-merge');
+    ghost.append(node('span', null, text));
+    Object.assign(ghost.style, { left: `${from.left + from.width / 2}px`, top: `${from.top + from.height / 2}px` });
+    document.body.append(ghost);
+    const moving = animate(ghost, {
+      x: [0, to.left + to.width / 2 - (from.left + from.width / 2)],
+      y: [0, to.top + to.height / 2 - (from.top + from.height / 2)],
+      scale: [1, 0.3], opacity: [1, 0],
+    }, tween(0.7, EASE.inout));
+    if (!moving) { ghost.remove(); return; }  // 不做动画：直接落定
+    after(moving, 900, () => ghost.remove());
+    setTimeout(() => {
+      const col = homeZero();
+      animate(col, { scale: [1, 1.07, 1], color: ['#bdf34b', '#f5f5f7'] }, tween(0.6, EASE.out));
+      setTimeout(() => { if (col) col.style.color = ''; }, 900);
+    }, 450);
+  }
+
+  function confirmHomeEdit() {
+    const kind = homeEditKind;
+    if (!kind) return;
+    const raw = el.homeEditInput.value.trim();
+    if (kind === 'sets') {
+      state.defaults.sets = clampInt(Number(raw), 1, MAX_SETS, state.defaults.sets);
+      closeHomeEdit();
+      persist();
+      haptic(8);
+      RENDER.home();
+      return;
+    }
+    // 每组几个：空着就是不设计数
+    const reps = hasTarget(raw) ? clampInt(raw, 1, MAX_REPS, null) : null;
+    const from = el.homeEditInput.getBoundingClientRect();
+    const zero = homeZero();
+    const to = zero ? zero.getBoundingClientRect() : null;
+    closeHomeEdit();
+    state.defaults.reps = reps;
+    persist();
+    haptic(reps == null ? 8 : 12);
+    RENDER.home();
+    if (reps != null && to) mergeIntoZero(String(reps), from, to);
+  }
+
+  /* ============================================================
+     13. 计划编辑
+     ============================================================ */
+  const rowOf = (input) => state.plan.find((r) => r.id === input.closest('.ex-row').dataset.id);
+
+  // 三个小按钮的无障碍标签带上动作名，改名后同步更新
+  function labelButtons(li, name) {
+    const what = name.trim() || '这个动作';
+    const set = (act, verb) => li.querySelector(`[data-act="${act}"]`).setAttribute('aria-label', `${verb}${what}`);
+    set('up', '上移');
+    set('down', '下移');
+    set('del', '删除');
+  }
+
+  function buildRow(row, index, count, entering) {
+    const li = node('li', 'ex-row');
+    li.dataset.id = row.id;
+    if (entering) { // 进入编辑页时逐行错峰出现；增删排序引起的重排不再重复动画
+      li.dataset.in = 'rise';
+      li.dataset.delay = String(40 + Math.min(index, 7) * 40);
+    }
+
+    const name = node('input', 'input ex-name-input');
+    Object.assign(name, { type: 'text', maxLength: 20, placeholder: '动作名称', value: row.name, enterKeyHint: 'done' });
+    name.setAttribute('list', 'ex-suggestions');
+    name.setAttribute('aria-label', `动作 ${index + 1} 名称`);
+
+    const mini = (act, icon, disabled) => {
+      const b = node('button', 'mini');
+      b.type = 'button';
+      b.dataset.act = act;
+      b.dataset.press = '0.86';
+      b.disabled = disabled;
+      b.innerHTML = icon;
+      return b;
+    };
+    const line1 = node('div', 'ex-line1');
+    line1.append(
+      name,
+      mini('up', MINI_ICON.up, index === 0),
+      mini('down', MINI_ICON.down, index === count - 1),
+      (() => { const b = mini('del', MINI_ICON.del, false); b.classList.add('is-del'); return b; })(),
+    );
+
+    const field = (cls, value, min, max, placeholder, unit) => {
+      const wrap = node('label', 'field');
+      const input = node('input', cls);
+      Object.assign(input, { type: 'number', inputMode: 'numeric', min: String(min), max: String(max), placeholder, value });
+      input.setAttribute('aria-label', unit === '组' ? '组数' : '每组次数');
+      wrap.append(input, node('span', null, unit));
+      return wrap;
+    };
+    const line2 = node('div', 'ex-line2');
+    line2.append(
+      field('ex-sets', row.sets, 1, MAX_SETS, '', '组'),
+      node('span', 'times', '×'),
+      field('ex-reps', row.reps, 1, MAX_REPS, '不限', '次 / 组'),
+    );
+
+    li.append(line1, line2);
+    labelButtons(li, row.name);
+    return li;
+  }
+
+  function renderPlanFoot() {
+    const plan = cleanPlan(state.plan);
+    const total = plan.reduce((sum, e) => sum + e.sets, 0);
+    el.planSum.replaceChildren();
+    if (plan.length) {
+      el.planSum.append(`${plan.length} 个动作 · `);
+      el.planSum.append(node('b', null, `共 ${total} 组`));
+    } else {
+      el.planSum.textContent = '还没有动作，先添加一个';
+    }
+    el.planStart.disabled = !plan.length;
+  }
+
+  RENDER.plan = (opts = {}) => {
+    if (!Array.isArray(state.plan)) {
+      state.plan = TEMPLATE.map((t) => ({ id: nextId(), ...t }));
+    }
+    el.exList.replaceChildren(...state.plan.map((row, index) => buildRow(row, index, state.plan.length, !!opts.enter)));
+    renderPlanFoot();
+    el.addBtn.disabled = state.plan.length >= MAX_EX;
+    if (opts.focus) {
+      const scope = el.exList.querySelector(`.ex-row[data-id="${opts.focus.id}"]`);
+      if (!scope) return;
+      const target = opts.focus.act
+        ? scope.querySelector(`[data-act="${opts.focus.act}"]:not(:disabled)`) || scope.querySelector('[data-act]:not(:disabled)')
+        : scope.querySelector('.ex-name-input');
+      if (target) target.focus({ preventScroll: true });
+    }
+  };
+
+  el.exList.addEventListener('input', (e) => {
+    const row = rowOf(e.target);
+    if (!row) return;
+    if (e.target.classList.contains('ex-name-input')) {
+      row.name = e.target.value;
+      labelButtons(e.target.closest('.ex-row'), row.name);
+    }
+    else if (e.target.classList.contains('ex-sets')) row.sets = e.target.value;
+    else row.reps = e.target.value;
+    persist();
+    renderPlanFoot();
+  });
+
+  // 失焦时把数字收进合法范围（组数至少为 1）
+  el.exList.addEventListener('focusout', (e) => {
+    const row = rowOf(e.target);
+    if (!row) return;
+    if (e.target.classList.contains('ex-sets')) {
+      row.sets = clampInt(row.sets, 1, MAX_SETS, 1);
+      e.target.value = row.sets;
+    } else if (e.target.classList.contains('ex-reps')) {
+      // 次数留空或填 0 都视为“不限次数”
+      if (!hasTarget(row.reps)) { row.reps = ''; e.target.value = ''; }
+      else { row.reps = clampInt(row.reps, 1, MAX_REPS, ''); e.target.value = row.reps; }
+    } else {
+      row.name = row.name.trim().slice(0, 20);
+      e.target.value = row.name;
+    }
+    persist();
+    renderPlanFoot();
+  });
+
+  el.exList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id = btn.closest('.ex-row').dataset.id;
+    const index = state.plan.findIndex((r) => r.id === id);
+    if (index === -1) return;
+    const act = btn.dataset.act;
+    if (act === 'del') {
+      state.plan.splice(index, 1);
+      persist();
+      RENDER.plan({ focus: { id: state.plan[Math.min(index, state.plan.length - 1)]?.id, act: 'del' } });
+      return;
+    }
+    const swap = act === 'up' ? index - 1 : act === 'down' ? index + 1 : -1;
+    if (swap < 0 || swap >= state.plan.length) return;
+    [state.plan[index], state.plan[swap]] = [state.plan[swap], state.plan[index]];
+    persist();
+    RENDER.plan({ focus: { id, act } });
+  });
+
+  el.addBtn.addEventListener('click', () => {
+    if (state.plan.length >= MAX_EX) return;
+    const row = { id: nextId(), name: '', sets: 3, reps: 15 };
+    state.plan.push(row);
+    persist();
+    RENDER.plan({ focus: { id: row.id } });
+    el.exList.lastElementChild.scrollIntoView({ block: 'nearest', behavior: REDUCED.matches ? 'auto' : 'smooth' });
+  });
+
+  $('#planBack').addEventListener('click', () => { showView('home'); });
+  el.planStart.addEventListener('click', () => requestStart('plan'));
+
+  /* ============================================================
+     14. 事件绑定
+     ============================================================ */
+  el.homePrimary.addEventListener('click', () => {
+    if (activeSession()) showView('train');
+    else startSession(cleanPlan(state.plan).length ? 'plan' : 'simple');  // 有自定义计划就按计划走
+  });
+  // 默认训练的大数字：点右边的「/ 15」改总组数，双击左边的 0 设置每组几个
+  const defaultEditable = (e, part) => view === 'home' && !activeSession() && !cleanPlan(state.plan).length && e.target.closest(part);
+  homeNum.el.addEventListener('click', (e) => {
+    if (!defaultEditable(e, '.num-tail')) return;
+    if (homeEditKind === 'sets') closeHomeEdit(); else openHomeEdit('sets');
+  });
+  homeNum.el.addEventListener('dblclick', (e) => {
+    if (!defaultEditable(e, '.dcol')) return;
+    openHomeEdit('reps');
+  });
+  el.homeEditOk.addEventListener('click', confirmHomeEdit);
+  el.homeEditClear.addEventListener('click', () => { el.homeEditInput.value = ''; confirmHomeEdit(); });
+  el.homeEditInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); confirmHomeEdit(); }  // 回车 = 确定（空格仍然是「完成一组」）
+    else if (e.key === 'Escape') closeHomeEdit();
+  });
+  document.addEventListener('pointerdown', (e) => {  // 点到别处就收起
+    if (homeEditKind && e.target instanceof Element && !e.target.closest('#homeEdit, #homeNum')) closeHomeEdit();
+  });
+  $('#homeRestart').addEventListener('click', confirmRestart);
+  $('#homeAbandon').addEventListener('click', confirmAbandon);
+  $('#defaultAction').addEventListener('click', () => requestStart('simple'));
+  el.planEdit.addEventListener('click', () => showView('plan'));
+  el.planAction.addEventListener('click', () => {
+    if (cleanPlan(state.plan).length) requestStart('plan');
+    else showView('plan');
+  });
+  $('#trainBack').addEventListener('click', () => showView('home'));
+  el.tapBtn.addEventListener('click', completeSet);
+  el.undoBtn.addEventListener('click', undoSet);
+  $('#againBtn').addEventListener('click', resetSession);
+  $('#doneHomeBtn').addEventListener('click', () => showView('home'));
+  $('#doneUndoBtn').addEventListener('click', undoSet);
+
+  // 键盘：空格 = 完成一组，Ctrl/Cmd + Z = 撤销
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  $('#kbdUndo').textContent = isMac ? '⌘ Z' : 'Ctrl Z';
+  document.addEventListener('keydown', (e) => {
+    if (!el.dialogLayer.hidden) {
+      if (e.key === 'Escape') { e.preventDefault(); closeDialog(false); }
+      else if (e.key === 'Tab') {
+        const items = $$('button', el.dialogLayer);
+        const first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+      return;
+    }
+    if (view !== 'train' || !state.session) return;
+    const t = e.target;
+    const onControl = t instanceof Element && t.closest('button, input, textarea, select, a, [contenteditable="true"]');
+    if ((e.code === 'Space' || e.key === ' ') && !onControl) {
+      e.preventDefault();
+      if (!e.repeat) completeSet();
+    } else if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      if (!e.repeat) undoSet();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (view === 'train') markActive(document.visibilityState === 'visible');
+    syncWakeLock();
+  });
+  window.addEventListener('pagehide', () => markActive(false));
+  // 其他标签页改了数据时同步过来。只重绘、不回写——回写会再次触发对方的事件，两个标签页就会无限互相同步
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    const typing = view === 'plan' && el.views.plan.contains(document.activeElement);
+    if (typing) return;
+    markActive(false); // 先把本页累计的用时落盘，再读对方的数据
+    state = loadState();
+    if (!el.dialogLayer.hidden) closeDialog(false);
+    const s = state.session;
+    const complete = !!s && summarize(s).complete;
+    const stillValid = view === 'home' || view === 'plan' || view === 'mirror'
+      || (view === 'train' && s && !complete) || (view === 'done' && complete);
+    if (stillValid) {
+      RENDER[view]();
+      if (view === 'train') markActive(document.visibilityState === 'visible');
+    } else {
+      showView(!s ? 'home' : complete ? 'done' : 'train');
+    }
+  });
+
+  /* ============================================================
+     15. 全屏
+     ============================================================ */
+  const doc = document;
+  const fullscreen = {
+    enabled: !!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled),
+    element: () => doc.fullscreenElement || doc.webkitFullscreenElement || null,
+    async request() {
+      const root = doc.documentElement;
+      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+      else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+    },
+    exit() {
+      if (doc.exitFullscreen) return doc.exitFullscreen();
+      if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+      return Promise.resolve();
+    },
+  };
+  function syncFullscreen() {
+    doc.documentElement.classList.toggle('is-fs', !!fullscreen.element());
+  }
+  $$('.js-fullscreen').forEach((btn) => {
+    if (!fullscreen.enabled) { btn.hidden = true; return; }
+    btn.addEventListener('click', async () => {
+      try {
+        if (fullscreen.element()) await fullscreen.exit();
+        else await fullscreen.request();
+      } catch (err) {
+        toast('这个浏览器不允许进入全屏');
+      }
+      syncFullscreen();
+    });
+  });
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((type) => doc.addEventListener(type, syncFullscreen));
+
+  /* ============================================================
+     16. 屏幕常亮（不支持时静默跳过）
+     ============================================================ */
+  let wakeLock = null;
+  let wakeLockBusy = false;
+  const needWakeLock = () => {
+    const s = state.session;
+    return view === 'train' && !!s && !summarize(s).complete && doc.visibilityState === 'visible';
+  };
+  const releaseLock = async (lock) => { try { await lock.release(); } catch (err) { /* 已释放 */ } };
+
+  async function syncWakeLock() {
+    if (!needWakeLock()) {
+      const lock = wakeLock;
+      wakeLock = null;
+      if (lock) await releaseLock(lock);
+      return;
+    }
+    if (wakeLock || wakeLockBusy || !('wakeLock' in navigator)) return;
+    wakeLockBusy = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (!lock) return;
+      // 申请期间如果已经离开训练页，就立刻还回去
+      if (needWakeLock()) {
+        wakeLock = lock;
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+      } else {
+        await releaseLock(lock);
+      }
+    } catch (err) {
+      wakeLock = null; // 被拒绝或不支持：不影响使用
+    } finally {
+      wakeLockBusy = false;
+    }
+  }
+
+  /* ============================================================
+     17. 启动
+     ============================================================ */
+  function initialView() {
+    const type = performance.getEntriesByType('navigation')[0]?.type || '';
+    const reload = type === 'reload' || type === 'back_forward';
+    if (!reload) return 'home';
+    const saved = state.ui.view;
+    const s = state.session;
+    if (!s) return saved === 'plan' ? 'plan' : 'home';
+    if (saved === 'train' || saved === 'done') return summarize(s).complete ? 'done' : 'train';
+    return saved === 'plan' ? 'plan' : 'home';
+  }
+
+  state = loadState();
+  // 非刷新打开时，上次已完成的训练不再保留
+  if (state.session && summarize(state.session).complete && !/reload|back_forward/.test(performance.getEntriesByType('navigation')[0]?.type || '')) {
+    state.session = null;
+  }
+  showView(initialView());
+  // 标记“脚本已完整执行到这里”，方便排查加载错误
+  document.documentElement.setAttribute('data-app', 'ready');
+
+  // 内嵌字体解码完成后数字宽度会变，届时把当前页面重排一次（正在编辑计划时除外，避免打断输入）
+  if (doc.fonts && doc.fonts.load) {
+    Promise.all(['400 16px Inter', '600 16px Inter', '700 100px "Inter Display"'].map((spec) => doc.fonts.load(spec)))
+      .catch(() => {})
+      .then(() => {
+        if (view === 'plan') { fitNum(homeNum.el); return; }
+        RENDER[view]();
+      });
+  }
+
+  // 给 AI 健身镜（mirror.js）用的入口：切换视图、提示条、滚动数字（健身镜的计数和主页的数字是同一种样式），
+  // 以及读训练进度、替它记一组。训练计划和记录只存在主页这里，健身镜只负责显示和走流程。
+  let mirrorFinished = false; // 这次健身镜会话里把整套训练做完了：健身镜要放完成动画、去总结页
+  const freshDefault = () => ({ name: '', sets: state.defaults.sets, reps: state.defaults.reps, done: 0, at: 0, more: false, fresh: true });
+  window.SetsMirrorBridge = {
+    showView: (name) => { if (name !== 'mirror') mirrorFinished = false; showView(name); }, // 离开健身镜：下一回重新算
+    toast, createOdometer,
+    workout: () => { // 主页当前练到哪个动作。没有进行中的训练时就是还没开始的默认训练
+      const s = state.session;
+      if (!s) return freshDefault();
+      const info = summarize(s);
+      if (info.complete) return mirrorFinished ? { complete: true } : freshDefault(); // 这次健身镜里做完的 → 完成动画；上一次留下的 → 当成还没开始
+      const e = s.ex[info.cur];
+      return { name: e.name, sets: e.sets, reps: e.reps, done: s.done[info.cur], at: info.cur, more: info.cur < s.ex.length - 1 };
+    },
+    // 和手动点「完成一组」是同一个函数。还没有进行中的训练时，先把默认训练悄悄开起来
+    completeSet: () => { if (!activeSession()) startSession('simple', true); completeSet(); mirrorFinished = !activeSession(); if (view === 'mirror') RENDER.mirror(); },
+    onWorkoutChange: (listener) => { mirrorListener = typeof listener === 'function' ? listener : null; },
+  };
+})();
+</script>
+<script src="mirror.js" defer></script>
+</body>
+</html>

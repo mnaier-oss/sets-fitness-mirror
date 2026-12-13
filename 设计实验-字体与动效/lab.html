@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>font lab (temporary)</title>
+<style>
+@font-face { font-family: "Inter"; src: url("inter.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Inter Tight"; src: url("intertight.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Manrope"; src: url("manrope.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "DM Sans"; src: url("dmsans.woff2") format("woff2"); font-weight: 100 1000; }
+@font-face { font-family: "Geist"; src: url("geist.woff2") format("woff2"); font-weight: 100 900; }
+html, body { margin: 0; background: #050506; color: #f5f5f7; }
+body { padding: 16px 24px; }
+.row { display: grid; grid-template-columns: 120px 460px 1fr; align-items: center; gap: 24px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.name { font: 500 13px/1.3 system-ui; color: rgba(245,245,247,.5); letter-spacing: .04em; }
+.big { font-size: 170px; line-height: 1; font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.big small { font-size: .3em; font-weight: 500; letter-spacing: 0; color: rgba(245,245,247,.4); margin-left: .12em; }
+.ui { font-size: 17px; line-height: 1.7; }
+.ui b { font-weight: 600; }
+.ui .t { display: block; font-size: 28px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
+.f-inter { font-family: "Inter", "Microsoft YaHei UI", sans-serif; }
+.f-tight { font-family: "Inter Tight", "Microsoft YaHei UI", sans-serif; }
+.f-manrope { font-family: "Manrope", "Microsoft YaHei UI", sans-serif; }
+.f-dm { font-family: "DM Sans", "Microsoft YaHei UI", sans-serif; }
+.f-geist { font-family: "Geist", "Microsoft YaHei UI", sans-serif; }
+</style>
+</head>
+<body>
+<div class="row"><div class="name">Inter 4.0</div><div class="big f-inter">07<small>/ 15</small></div><div class="ui f-inter"><span class="t">深蹲</span>已完成 <b>7</b> 组 · 剩余 <b>8</b> 组<br>第 <b>3 / 6</b> 组 · 每组 <b>20</b> 次　SETS　TRAINING COMPLETED</div></div>
+<div class="row"><div class="name">Inter Tight</div><div class="big f-tight">07<small>/ 15</small></div><div class="ui f-tight"><span class="t">深蹲</span>已完成 <b>7</b> 组 · 剩余 <b>8</b> 组<br>第 <b>3 / 6</b> 组 · 每组 <b>20</b> 次　SETS　TRAINING COMPLETED</div></div>
+<div class="row"><div class="name">Manrope</div><div class="big f-manrope">07<small>/ 15</small></div><div class="ui f-manrope"><span class="t">深蹲</span>已完成 <b>7</b> 组 · 剩余 <b>8</b> 组<br>第 <b>3 / 6</b> 组 · 每组 <b>20</b> 次　SETS　TRAINING COMPLETED</div></div>
+<div class="row"><div class="name">DM Sans</div><div class="big f-dm">07<small>/ 15</small></div><div class="ui f-dm"><span class="t">深蹲</span>已完成 <b>7</b> 组 · 剩余 <b>8</b> 组<br>第 <b>3 / 6</b> 组 · 每组 <b>20</b> 次　SETS　TRAINING COMPLETED</div></div>
+<div class="row"><div class="name">Geist</div><div class="big f-geist">07<small>/ 15</small></div><div class="ui f-geist"><span class="t">深蹲</span>已完成 <b>7</b> 组 · 剩余 <b>8</b> 组<br>第 <b>3 / 6</b> 组 · 每组 <b>20</b> 次　SETS　TRAINING COMPLETED</div></div>
+<div class="row"><div class="name">Segoe UI (current)</div><div class="big" style="font-family: 'Segoe UI', sans-serif">07<small>/ 15</small></div><div class="ui" style="font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif"><span class="t">深蹲</span>已完成 <b>7</b> 组 · 剩余 <b>8</b> 组<br>第 <b>3 / 6</b> 组 · 每组 <b>20</b> 次　SETS　TRAINING COMPLETED</div></div>
+</body>
+</html>

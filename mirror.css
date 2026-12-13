@@ -1,0 +1,213 @@
+/* ============================================================
+   AI 健身镜
+   沿用 index.html 里的设计令牌（--bg、--acc、--fg、--pad-x、圆角），只定义健身镜自己用到的样式。
+   入口按钮、健身镜界面和脚本见 index.html / mirror.js。
+   ============================================================ */
+
+/* ---- 主页入口：一行「AI 健身镜」+ 绿色按钮（主页上除「开始训练」外唯一的绿色按钮） ---- */
+.pill-mirror {
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-weight: 600;
+}
+.pill-mirror:active { background: var(--acc-press); }
+.pill-mirror:disabled { opacity: .4; pointer-events: none; }
+.row-mirror .row-title::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--acc);
+  vertical-align: 2px;
+}
+
+/* ---- 健身镜界面 ---- */
+.view-mirror {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.mirror-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px var(--pad-x) 8px;
+}
+.mirror-video {
+  --count-base: clamp(128px, 38vmin, 232px);  /* 计数器在画面正中央时的字号 */
+  --count-size: var(--count-base);            /* 实际用的字号：落到右下角后缩到 0.4（见下面的 .is-corner） */
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  transition: filter .25s ease-out;
+}
+.view-mirror[data-state="PAUSED"] .mirror-video { filter: brightness(.62); }
+/* 视频和骨架层尺寸完全相同，用同样的方式铺满、同样镜像，所以骨架和画面严格对齐 */
+.mirror-video video,
+.mirror-video canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);  /* 只镜像显示。发给后端的画面没有翻转 */
+}
+.mirror-video video { background: #000; }
+
+/* 占位：摄像头还没出来时显示 */
+.mirror-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--fg-3);
+  font-size: 15px;
+}
+
+/* 计数数字。三层各管一件事：
+   外层 .mirror-count-anchor 负责定位（先在画面正中，落位后改成贴右下角）；
+   中层 #mirrorCountInner 负责飞行和缩放（由脚本驱动）；
+   内层是原页面的滚动数字（.num），字体、字重、滚动效果和主页那个数字一模一样。
+   内容两行：当前组次数 / 目标、已完成组数 / 总组数。都贴右对齐，位数变多时整块向左生长，右边缘不动。
+   中央出现时的字号和主页中央的数字相同；飞到右下角时缩到 0.4，落位后由 .is-corner 用同样的字号接住。 */
+.mirror-count-anchor {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: calc(100% - 36px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.mirror-count-anchor.is-corner {
+  left: auto;
+  top: auto;
+  right: 18px;
+  bottom: 18px;
+  transform: none;
+}
+.mirror-video.is-corner { --count-size: calc(var(--count-base) * .4); }
+/* 落位后位置和大小全交给样式。!important 是必须的：动画引擎在动画结束（或被停掉）之后，
+   还会把终点位移补写回行内样式，不压住的话数字会被再缩一次、落位那一帧还会跳 */
+.mirror-count-anchor.is-corner .mirror-count { transform: none !important; }
+/* 字号里的尺寸都用 em：飞行途中靠缩放，落位后靠字号，两边算出来必须是同一个大小，落位才不会跳 */
+.mirror-count {
+  display: block;
+  transform-origin: center;
+  font-family: var(--font-display);
+  font-size: var(--count-size);
+  line-height: 1;
+  color: var(--fg);
+  text-align: right;
+  white-space: nowrap;
+  text-shadow: 0 0 .06em rgba(0, 0, 0, .5), 0 .03em .12em rgba(0, 0, 0, .6);
+}
+.mirror-count .num { color: var(--fg); justify-content: flex-end; }
+.mirror-ratio { display: flex; align-items: baseline; justify-content: flex-end; }
+.mirror-slash,
+.mirror-target {
+  font-size: .3em;
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-2);
+}
+.mirror-slash { display: inline-block; margin: 0 .1em 0 .14em; transform-origin: 50% 100%; }
+.mirror-sets { margin-top: .12em; font-size: .3em; font-weight: 600; color: var(--fg-2); }
+.mirror-sets .mirror-slash,
+.mirror-sets .mirror-target { font-size: .6em; }
+
+/* 状态提示 */
+.mirror-status {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 10, 11, .74);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+.mirror-status:empty { display: none; }
+/* 计数器落到右下角之后，状态提示改到左下角，并给计数器让出位置，不压在数字上 */
+.mirror-video.is-corner .mirror-status {
+  left: 18px;
+  transform: none;
+  max-width: max(160px, calc(100% - var(--count-size) * 3 - 42px));
+}
+
+/* 调试信息 */
+.mirror-debug {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: rgba(10, 10, 11, .74);
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  pointer-events: none;
+}
+.mirror-debug-toggle {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(10, 10, 11, .74);
+  color: var(--fg-2);
+  font-size: 12px;
+}
+
+/* 底部操作区 */
+.mirror-controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 0 var(--pad-x) calc(14px + var(--safe-b));
+}
+.mirror-exercises {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+.mirror-ex {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 15px;
+  font-weight: 500;
+  transition: background-color .18s ease-out, color .18s ease-out;
+}
+.mirror-ex[aria-checked="true"] { background: var(--surface); color: var(--fg); }
+.mirror-ex:disabled { opacity: .5; pointer-events: none; }
+.mirror-buttons {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.mirror-buttons .linkbtn { color: var(--fg-2); }

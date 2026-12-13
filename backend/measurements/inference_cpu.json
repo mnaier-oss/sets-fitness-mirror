@@ -1,0 +1,206 @@
+{
+  "measured_at": "2026-11-28 10:19:14",
+  "environment": {
+    "python": "3.10.11",
+    "platform": "Windows-10-10.0.26100-SP0",
+    "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "torch": "2.14.1+cpu",
+    "ultralytics": "8.4.220",
+    "opencv": "5.1.0",
+    "cuda_available": "False",
+    "torch_threads_during_inference": "8"
+  },
+  "imports": {
+    "torch_ms": 2311,
+    "ultralytics_ms": 79
+  },
+  "model_load_ms": 213,
+  "device": "cpu",
+  "pose_config": {
+    "img_size": 640,
+    "device": "",
+    "box_confidence": 0.5,
+    "keypoint_confidence": 0.5,
+    "max_detections": 1,
+    "nms_iou": 0.6,
+    "min_trunk_length_ratio": 0.09,
+    "min_shoulder_width_px": 4.0,
+    "min_shoulder_trunk_ratio": 0.4,
+    "max_trunk_tilt_deg": 35.0,
+    "max_shoulder_trunk_angle_deg": 35.0,
+    "ema_alpha": 0.5,
+    "ema_reference_dt": 0.03333333333333333,
+    "ema_max_gap": 0.2
+  },
+  "blank": {
+    "first_inference_ms": 2522,
+    "warmup_rounds": 3,
+    "warmup_ms": 161,
+    "rounds": 20,
+    "round_median_ms": {
+      "min": 30.8,
+      "max": 45.9
+    },
+    "by_input_size": {
+      "640x640": {
+        "first_call_ms": 62.7,
+        "steady": {
+          "median_ms": 47.21,
+          "min_ms": 38.04,
+          "p95_ms": 53.55,
+          "fps": 21.2
+        },
+        "jpeg_kib": 6.9,
+        "encode_median_ms": 0.59,
+        "decode_median_ms": 1.04
+      },
+      "640x480": {
+        "first_call_ms": 77.0,
+        "steady": {
+          "median_ms": 36.84,
+          "min_ms": 27.69,
+          "p95_ms": 48.73,
+          "fps": 27.1
+        },
+        "jpeg_kib": 5.3,
+        "encode_median_ms": 0.41,
+        "decode_median_ms": 0.38
+      },
+      "640x360": {
+        "first_call_ms": 67.1,
+        "steady": {
+          "median_ms": 31.43,
+          "min_ms": 26.99,
+          "p95_ms": 47.62,
+          "fps": 31.8
+        },
+        "jpeg_kib": 4.2,
+        "encode_median_ms": 0.31,
+        "decode_median_ms": 0.28
+      },
+      "1280x720": {
+        "first_call_ms": 39.3,
+        "steady": {
+          "median_ms": 33.48,
+          "min_ms": 28.38,
+          "p95_ms": 43.33,
+          "fps": 29.9
+        },
+        "jpeg_kib": 14.7,
+        "encode_median_ms": 1.28,
+        "decode_median_ms": 2.04
+      },
+      "1920x1080": {
+        "first_call_ms": 37.3,
+        "steady": {
+          "median_ms": 32.3,
+          "min_ms": 27.13,
+          "p95_ms": 46.23,
+          "fps": 31.0
+        },
+        "jpeg_kib": 32.5,
+        "encode_median_ms": 2.76,
+        "decode_median_ms": 4.13
+      }
+    }
+  },
+  "sample": {
+    "frames": 12,
+    "source_size": "640x480",
+    "sizes": {
+      "640x480": {
+        "infer": {
+          "median_ms": 35.68,
+          "min_ms": 33.25,
+          "p95_ms": 42.78,
+          "fps": 28.0
+        },
+        "frames_with_person": 11
+      },
+      "640x640": {
+        "infer": {
+          "median_ms": 45.83,
+          "min_ms": 39.92,
+          "p95_ms": 49.77,
+          "fps": 21.8
+        },
+        "frames_with_person": 12,
+        "keypoint_deviation_px": {
+          "mean_px": 6.7,
+          "p95_px": 18.03,
+          "max_px": 65.65,
+          "points_compared": 110,
+          "frames_compared": 11,
+          "least_stable": [
+            "right_wrist 26.0px",
+            "right_elbow 11.6px",
+            "right_knee 11.6px"
+          ]
+        }
+      },
+      "640x360": {
+        "infer": {
+          "median_ms": 34.66,
+          "min_ms": 28.78,
+          "p95_ms": 38.45,
+          "fps": 28.8
+        },
+        "frames_with_person": 12,
+        "keypoint_deviation_px": {
+          "mean_px": 13.12,
+          "p95_px": 44.84,
+          "max_px": 120.08,
+          "points_compared": 110,
+          "frames_compared": 11,
+          "least_stable": [
+            "right_wrist 44.6px",
+            "right_elbow 26.8px",
+            "right_ankle 24.1px"
+          ]
+        }
+      },
+      "1280x720": {
+        "infer": {
+          "median_ms": 36.29,
+          "min_ms": 32.44,
+          "p95_ms": 43.25,
+          "fps": 27.6
+        },
+        "frames_with_person": 12,
+        "keypoint_deviation_px": {
+          "mean_px": 13.11,
+          "p95_px": 47.07,
+          "max_px": 114.58,
+          "points_compared": 110,
+          "frames_compared": 11,
+          "least_stable": [
+            "right_wrist 44.6px",
+            "right_elbow 25.4px",
+            "left_wrist 23.1px"
+          ]
+        }
+      },
+      "1920x1080": {
+        "infer": {
+          "median_ms": 35.47,
+          "min_ms": 28.47,
+          "p95_ms": 39.58,
+          "fps": 28.2
+        },
+        "frames_with_person": 12,
+        "keypoint_deviation_px": {
+          "mean_px": 12.55,
+          "p95_px": 44.75,
+          "max_px": 109.59,
+          "points_compared": 110,
+          "frames_compared": 11,
+          "least_stable": [
+            "right_wrist 44.3px",
+            "right_elbow 24.6px",
+            "right_ankle 22.2px"
+          ]
+        }
+      }
+    }
+  }
+}

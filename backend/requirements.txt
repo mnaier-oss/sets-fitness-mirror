@@ -1,0 +1,9 @@
+# 后端运行依赖。当前环境里已经装好，这里只作记录，不锁版本。
+# torch / torchvision 由 ultralytics 带入；这台机器装的是 CPU 版 torch。
+ultralytics
+opencv-python
+numpy
+fastapi
+uvicorn
+websockets
+matplotlib

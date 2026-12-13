@@ -1,0 +1,10 @@
+# Python 编译缓存（重新运行会自动生成）
+__pycache__/
+*.pyc
+
+backend/logs/
+
+# 真人录像不公开：recordings/ 下除了合成示例，其余一律不进仓库
+backend/recordings/*
+!backend/recordings/demo_synthetic.jsonl
+!backend/recordings/demo_synthetic.png
