@@ -6,7 +6,7 @@ SETS 是一个纯本地运行的极简训练计数网页：主页定好「几组
 
 [版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.0.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
 
-[![SETS 动漫宣传片《最后一次》封面，点击下载 720p 版](screenshots/trailer-v3.jpg)](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.0.0/SETS-Anime-v3-720p.mp4)
+https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 
 **《最后一次》** · 24 秒动漫宣传片 · [下载 1080p（41.5 MB）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.0.0/SETS-Anime-v3.mp4) · [下载 720p（12.2 MB）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.0.0/SETS-Anime-v3-720p.mp4)
 
