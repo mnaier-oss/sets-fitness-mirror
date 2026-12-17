@@ -1228,11 +1228,21 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     ok: true, // 浏览器是否允许写入（隐私模式/受限内嵌框架里可能不行）
     read() {
       let raw = null;
-      try { raw = localStorage.getItem(KEY); } catch (err) { this.ok = false; return null; }
+      try { raw = localStorage.getItem(KEY); this.snapshot = raw; } catch (err) { this.ok = false; return null; }
       try { return JSON.parse(raw || 'null'); } catch (err) { return null; }
     },
     write(data) {
-      try { localStorage.setItem(KEY, JSON.stringify(data)); this.ok = true; }
+      try {
+        // 在 storage 事件送达之前也不能把旧快照写回去。
+        if (localStorage.getItem(KEY) !== this.snapshot) {
+          toast('其他页面已更新训练，请刷新后再操作', 4000);
+          return;
+        }
+        const next = JSON.stringify(data);
+        localStorage.setItem(KEY, next);
+        this.snapshot = next;
+        this.ok = true;
+      }
       catch (err) { this.ok = false; }
     },
   };
@@ -1624,7 +1634,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
      ============================================================ */
   let doneTimer = 0;
 
-  // silent：不切到训练页。AI 健身镜在没有人点「开始训练」时记下第一组，就悄悄把默认训练开起来
+  // silent 用于健身镜启动训练，不切到手动训练页。
   function startSession(mode, silent = false) {
     let ex;
     if (mode === 'plan') {
@@ -2302,8 +2312,14 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     if (e.key !== KEY) return;
     const typing = view === 'plan' && el.views.plan.contains(document.activeElement);
     if (typing) return;
-    markActive(false); // 先把本页累计的用时落盘，再读对方的数据
+    // 数据已由另一个页面提交，不能在读取前用旧进度覆盖它。
+    if (localStorage.getItem(KEY) === storage.snapshot) return;
+    const previous = state.session;
     state = loadState();
+    if (previous?.tickAt && state.session?.startedAt === previous.startedAt) {
+      state.session.elapsed = Math.max(state.session.elapsed, previous.elapsed + Date.now() - previous.tickAt);
+    }
+    if (view === 'mirror' && mirrorRunning && activeSession()) markActive(true);
     if (!el.dialogLayer.hidden) closeDialog(false);
     const s = state.session;
     const complete = !!s && summarize(s).complete;
@@ -2425,20 +2441,35 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   // 给 AI 健身镜（mirror.js）用的入口：切换视图、提示条、滚动数字（健身镜的计数和主页的数字是同一种样式），
   // 以及读训练进度、替它记一组。训练计划和记录只存在主页这里，健身镜只负责显示和走流程。
   let mirrorFinished = false; // 这次健身镜会话里把整套训练做完了：健身镜要放完成动画、去总结页
-  const freshDefault = () => ({ name: '', sets: state.defaults.sets, reps: state.defaults.reps, done: 0, at: 0, more: false, fresh: true });
+  let mirrorRunning = false;
+  const plannedMode = () => cleanPlan(state.plan).length ? 'plan' : 'simple';
+  const freshWorkout = () => {
+    const plan = cleanPlan(state.plan);
+    const first = plan[0] || { name: '', ...state.defaults };
+    return { ...first, done: 0, at: 0, more: plan.length > 1, fresh: true };
+  };
   window.SetsMirrorBridge = {
     showView: (name) => { if (name !== 'mirror') mirrorFinished = false; showView(name); }, // 离开健身镜：下一回重新算
     toast, createOdometer,
-    workout: () => { // 主页当前练到哪个动作。没有进行中的训练时就是还没开始的默认训练
-      const s = state.session;
-      if (!s) return freshDefault();
-      const info = summarize(s);
-      if (info.complete) return mirrorFinished ? { complete: true } : freshDefault(); // 这次健身镜里做完的 → 完成动画；上一次留下的 → 当成还没开始
-      const e = s.ex[info.cur];
-      return { name: e.name, sets: e.sets, reps: e.reps, done: s.done[info.cur], at: info.cur, more: info.cur < s.ex.length - 1 };
+    timing: (running) => {
+      mirrorRunning = running;
+      if (running && !activeSession()) startSession(plannedMode(), true);
+      markActive(running);
     },
-    // 和手动点「完成一组」是同一个函数。还没有进行中的训练时，先把默认训练悄悄开起来
-    completeSet: () => { if (!activeSession()) startSession('simple', true); completeSet(); mirrorFinished = !activeSession(); if (view === 'mirror') RENDER.mirror(); },
+    workout: () => {
+      const s = state.session;
+      if (!s) return freshWorkout();
+      const info = summarize(s);
+      if (info.complete) return mirrorFinished ? { complete: true } : freshWorkout();
+      const e = s.ex[info.cur];
+      return { name: e.name, sets: e.sets, reps: e.reps, done: s.done[info.cur], at: info.cur, more: info.cur < s.ex.length - 1, startedAt: s.startedAt };
+    },
+    completeSet: () => {
+      if (!activeSession()) startSession(plannedMode(), true);
+      completeSet();
+      mirrorFinished = !activeSession();
+      if (view === 'mirror') RENDER.mirror();
+    },
     onWorkoutChange: (listener) => { mirrorListener = typeof listener === 'function' ? listener : null; },
   };
 })();

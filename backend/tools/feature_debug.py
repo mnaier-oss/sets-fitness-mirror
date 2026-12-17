@@ -602,7 +602,7 @@ def main() -> int:
     if args.guided_reps and not args.exercise:
         print("error: --guided-reps needs --exercise")
         return 2
-    config = load_config(Path(args.params) if args.params else None)
+    config = load_config(Path(args.params)) if args.params else load_config()
     window_name = "AI Fitness Mirror - feature check"
 
     estimator = PoseEstimator(config.pose)

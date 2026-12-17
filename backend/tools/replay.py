@@ -303,7 +303,7 @@ def main() -> int:
     parser.add_argument("--exercise", choices=sorted(RECOGNIZERS), help="同时重跑动作识别器，报告计数和每次没计数的原因")
     args = parser.parse_args()
 
-    config = load_config(Path(args.params) if args.params else None)
+    config = load_config(Path(args.params)) if args.params else load_config()
     header, records = read_recording(args.recording)
     frames = replay_records(header, records, config)
     for line in summary_lines(header, records, frames, config, args.recording):

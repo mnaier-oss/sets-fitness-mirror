@@ -4,11 +4,19 @@ SETS 是一个纯本地运行的极简训练计数网页：主页定好「几组
 
 摄像头画面只在这台电脑上处理：后端不保存图像，训练记录只存在浏览器里，整条链路不联网。
 
+[版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.0.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
+
+[![SETS 动漫宣传片《最后一次》封面，点击下载 720p 版](screenshots/trailer-v3.jpg)](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.0.0/SETS-Anime-v3-720p.mp4)
+
+**《最后一次》** · 24 秒动漫宣传片 · [下载 1080p（41.5 MB）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.0.0/SETS-Anime-v3.mp4) · [下载 720p（12.2 MB）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.0.0/SETS-Anime-v3-720p.mp4)
+
+片中为动画演示。实际使用时，健身镜通过本机摄像头识别动作。
+
 | 主页 | 训练中 |
 |:---:|:---:|
 | ![主页](screenshots/05-home-desktop.png) | ![训练中](screenshots/04-training-desktop.png) |
 
-> **状态：实验性。** 动作阈值是照着一个人的实测数据调的，目前只支持哑铃侧平举和哑铃推肩两个动作。2026-12-12 那一版识别在离线回放里漏记约 6%（649 次里漏 42 次），目标是不漏记。最近一批改动只做过离线回放，还没有在真人、真摄像头下验证。
+> **状态为实验性。** 支持哑铃侧平举和推肩。当前默认要求双臂完成，若需要单臂容错，可将 backend/params.json 中的 single_arm_counts 改为 true 后重启。旧版容错参数的离线回放漏记 42/649，不能代表当前配置的准确率，仍需真人验证。
 
 ## 功能
 
@@ -121,8 +129,9 @@ screenshots/
 
 - 只支持两个动作；阈值按一个人调，换人、换机位很可能要重新调参。
 - 帧率很低（例如电池供电）时会整段漏记；放宽参数后，没做满的半程动作有可能被记。
-- 健身镜里选的动作和自定义计划里的动作名是两套，需要自己选对。
-- 完成页的「用时」只统计手动训练页的时间，不含健身镜。
+- 直接打开健身镜会沿用当前训练或主页计划。切换计划动作后需要重新选择识别动作。
+- 用时累计手动训练页的可见时间和健身镜自动计数时间，暂停、等待选择动作和结束动画不计入健身镜用时。
+- 最后一组在达到目标时立即记录。结束命令失败时，下一轮需重新连接。避免在多个页面同时编辑同一份训练。
 
 ## 隐私
 

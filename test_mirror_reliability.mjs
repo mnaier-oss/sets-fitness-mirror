@@ -1146,3 +1146,44 @@ test('数字用的是主页的滚动数字组件，并且开着「位数变化�
   assert.ok(app.log.odometers.every((o) => o.options && o.options.flex === true));
   assert.deepEqual(app.log.odometers.map((o) => o.root), [app.el.mirrorCountValue, app.el.mirrorSetValue]);
 });
+
+for (const failure of ['断线', '拒绝', '超时']) {
+  test('最后一组在结束命令前已经保存，' + failure + '也只记一次', async () => {
+    const app = createApp({ plan: { name: '侧平举', sets: 1, reps: 1, done: 0, at: 0 } });
+    const socket = await openToReady(app);
+    await startCounting(app);
+    socket.deliver({ type: 'rep_completed', event_id: 'final', rep_count: 1 });
+    assert.equal(lastCommand(socket).type, 'end_training');
+    assert.equal(app.log.setsCompleted, 1);
+    socket.deliver({ type: 'rep_completed', event_id: 'late', rep_count: 2 });
+    if (failure === '断线') socket.drop();
+    if (failure === '拒绝') reply(socket, { ok: false });
+    await flushN(3);
+    await app.clock.advance(11000);
+    assert.equal(app.log.setsCompleted, 1);
+    assert.deepEqual(app.log.views, ['mirror', 'done']);
+    assert.equal(app.camera.liveStreams().length, 0);
+  });
+}
+
+test('换计划动作后必须明确选择识别器', async () => {
+  const { app, socket } = await toNextSet({ name: '侧平举', sets: 1, reps: 1, done: 0, at: 0, more: true,
+    next: { name: '推肩', sets: 2, reps: 8, done: 0, at: 1 } });
+  assert.equal(app.debug().exercise, null);
+  assert.equal(app.el.mirrorPrimary.disabled, true);
+  app.exercises[1].click();
+  reply(socket);
+  await flushN(3);
+  app.el.mirrorPrimary.click();
+  assert.equal(lastCommand(socket).exercise, 'shoulder_press');
+});
+
+test('另一个标签页换了计划，旧的动作不能记到新计划', async () => {
+  const { app, socket } = await toNextSet();
+  app.log.workout = { name: '推肩', sets: 4, reps: 1, done: 0, at: 0 };
+  app.syncWorkout();
+  socket.deliver({ type: 'rep_completed', event_id: 'late', rep_count: 4 });
+  assert.equal(app.log.workout.done, 0);
+  assert.equal(app.debug().disconnected, true);
+  assert.equal(counter(app).targetText, '1');
+});

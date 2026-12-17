@@ -134,6 +134,9 @@
      小工具
      ============================================================ */
   function setState(next) {
+    if ((state === STATE.TRAINING) !== (next === STATE.TRAINING)) {
+      bridge?.timing?.(next === STATE.TRAINING);
+    }
     state = next;
     el.view.dataset.state = next;
     syncButtons();
@@ -455,7 +458,7 @@
   // 数字滚动、提示音、震动都由同一个经过校验的 rep_completed 触发，不从别处加次数
   function onRepCompleted(message) {
     // 换组的动画还在放、识别没停：这时到达的次数是下一组的，先记下，等数字滚回 0 再显示
-    const nextSet = state === STATE.TRAINING && set.phase === 'closing';
+    const nextSet = state === STATE.TRAINING && set.phase === 'closing' && sendMode === 'full';
     if (state !== STATE.TRAINING || (set.phase !== 'counting' && !nextSet)) return;  // 暂停、这一轮已经结束：都不再计数
     if (!message.event_id || seenEvents.has(message.event_id)) return;  // 同一个事件只处理一次
     seenEvents.add(message.event_id);
@@ -684,8 +687,18 @@
   // 主页那边的训练进度变了（别的标签页改了计划、撤销了一组）：同步到计数器。
   // 计数中、收尾中只更新数据，不动屏幕上的数字
   function syncWorkout() {
+    if (set.phase === 'closing' || set.phase === 'finished') return;
+    if (set.phase === 'counting') {
+      const latest = bridge?.workout?.();
+      const changed = ['startedAt', 'at', 'name', 'done', 'reps'].some(k => latest?.[k] !== set.plan?.[k]);
+      if (!changed) return;
+      teardownSocket();
+      enterDisconnected();
+      exercise = null;
+      setStatus('其他页面已更改训练，请重新连接并选择动作。');
+      syncButtons();
+    }
     readWorkout();
-    if (set.phase === 'counting' || set.phase === 'closing') return;
     renderCounter(true);
   }
 
@@ -880,23 +893,30 @@
     set.phase = 'closing';    // 动画期间到达的次数算下一组的，等数字滚回 0 再显示
     set.base = repCount;
     syncButtons();
+    // 有效动作已经确认。先保存成绩，结束命令只负责停止后端这一轮。
     if (last) {
-      stopSending();          // 立刻停发帧：这一轮不会再多出次数
+      stopSending();
       stopPose();
-      try {
-        await sendCommand('end_training');  // 后端这一轮到此为止
-      } catch (err) {
-        teardownSocket();  // 超时或发送失败：不猜后端执行没执行，按连接中断处理
-        enterDisconnected();
-        return;
-      }
-      if (set.token !== token || state === STATE.IDLE || state === STATE.STOPPING) return;  // 已经开始下一轮，或者健身镜关了
-      ended = true;
+      bridge?.timing?.(false);
     }
     delete el.status.dataset.sticky;
-    highlight(el.countValue);                                // 步骤一：完成反馈
-    if (bridge && bridge.completeSet) bridge.completeSet();  // 记录走主页统一的「完成一组」，只记这一次
+    highlight(el.countValue);
+    bridge?.completeSet?.();
     readWorkout();
+    if (last) {
+      try {
+        const ack = await sendCommand('end_training');
+        if (!ack.ok) throw new UserError('command_failed');
+      } catch (err) {
+        if (set.token !== token || state === STATE.IDLE || state === STATE.STOPPING) return;
+        teardownSocket();
+        disconnected = true;
+        set.phase = 'closing';
+        toast('本组已记录，识别服务未确认结束。', 4000);
+      }
+      if (set.token !== token || state === STATE.IDLE || state === STATE.STOPPING) return;
+      ended = true;
+    }
     const next = set.plan;
     const finished = !!next && next.complete;                  // 整套训练都做完了
     const moved = !finished && !!next && next.at !== plan.at;  // 这个动作做完了，主页换到了下一个动作
@@ -910,6 +930,7 @@
     if (finished) set.phase = 'finished';  // 完成动画期间不能再开始新的一组
     set.closingText = finished ? '这套训练全部完成。'
       : moved ? named + '全部完成，接下来是「' + next.name + '」。选好动作后点「开始自动计数」。' : '';
+    if (moved) exercise = null;  // 自定义名称不一定对应识别器，必须重新选择
     if (finished || moved) {
       setState(STATE.MIRROR_READY);
       if (moved) el.status.dataset.sticky = '1';  // 换动作的提示留到用户操作
@@ -1196,6 +1217,8 @@
       rollNumber('reps', 0, true);  // 计数器不动：上一组的结果（或做到一半的数字）滚回 0
       renderCounter(false);         // 目标和组数换成这一组的
       setState(STATE.TRAINING);
+      readWorkout();  // 首次开始时主页已建立本轮会话
+      renderCounter(false);
       startSending('full');
     } catch (err) {
       toast(describeError(err));

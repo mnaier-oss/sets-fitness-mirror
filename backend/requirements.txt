@@ -1,9 +1,10 @@
-# 后端运行依赖。当前环境里已经装好，这里只作记录，不锁版本。
-# torch / torchvision 由 ultralytics 带入；这台机器装的是 CPU 版 torch。
-ultralytics
-opencv-python
-numpy
-fastapi
-uvicorn
-websockets
-matplotlib
+# 在 Windows / Python 3.10.11 CPU 环境实测的主要依赖版本
+ultralytics==8.4.220
+opencv-python==5.1.0.95
+numpy==2.2.6
+fastapi==0.162.5
+uvicorn==0.54.0
+websockets==16.1.1
+matplotlib==3.10.9
+torch==2.14.1
+torchvision==0.29.2

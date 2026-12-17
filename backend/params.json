@@ -6,7 +6,7 @@
     "bottom_confirm_time": 0.07,
     "top_hold_duration": 0.03,
     "bilateral_sync_window": 1.5,
-    "single_arm_counts": true,
+    "single_arm_counts": false,
     "keypoint_loss_tolerance": 1.0
   },
   "shoulder_press": {
