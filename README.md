@@ -4,7 +4,7 @@ SETS 是一个纯本地运行的极简训练计数网页：主页定好「几组
 
 摄像头画面只在这台电脑上处理：后端不保存图像，训练记录只存在浏览器里，整条链路不联网。
 
-[前端 1.1 更新说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/frontend-v1.1.0) · [v2.0.0 版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.0.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
+[下载 SETS v2.1.0 完整项目（ZIP）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.1.0/SETS-v2.1.0.zip) · [版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.1.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
 
 https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 
@@ -20,6 +20,10 @@ https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 
 ## 功能
 
+**界面语言**
+
+首页顶部的地球按钮可切换简体中文、英语、日语、俄语、西班牙语和阿拉伯语。首次打开时按浏览器偏好选择语言，之后记住手动选择。切换语言会保留训练进度和自定义动作名称。
+
 **训练计数器（不需要后端）**
 
 - 主页一个大数字：「已完成组数 / 总组数」。点右边的数字改总组数，双击左边的数字设「每组几个」。
@@ -33,6 +37,8 @@ https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 - 模型没就绪、断线、超时都有明确提示；后端出一次异常不会让会话「连接还在、但不再工作」。
 
 ## 快速开始
+
+下载后先解压整个项目。只用计数器无需安装依赖，使用 AI 健身镜还需按下方说明配置 Python 环境。
 
 ### 只用计数器
 
