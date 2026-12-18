@@ -163,6 +163,69 @@ ul { padding: 0; list-style: none; }
   transition: color .18s ease-out, background-color .18s ease-out;
 }
 .iconbtn-spacer { width: 44px; flex: none; }
+.view-home .topbar { z-index: 5; }
+.language { position: relative; margin-inline-start: auto; }
+#language {
+  display: flex; align-items: center; gap: 7px;
+  height: 40px; padding: 0 12px;
+  border: 0; border-radius: 14px;
+  background: transparent; color: var(--fg-2);
+  font-size: 12px; font-weight: 600;
+  transition: background .18s, color .18s;
+}
+#language:hover, #language[aria-expanded="true"] { color: var(--acc); background: #bdf34b10; }
+#language[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+#languageList {
+  position: absolute; inset-inline-end: 0; top: calc(100% + 7px);
+  width: min(216px, 74vw); padding: 6px;
+  max-height: calc(100dvh - 84px - var(--safe-t)); overflow: auto;
+  border: 1px solid #ffffff18; border-radius: 20px;
+  background: #19191c; box-shadow: 0 18px 48px #0009;
+  transform-origin: top right;
+}
+#languageList button {
+  display: flex; align-items: center; width: 100%; gap: 12px;
+  min-height: 44px; padding: 8px 12px; border: 0; border-radius: 14px;
+  font-size: 15px; font-weight: 500; color: var(--fg); background: transparent;
+}
+#languageList small { width: 22px; font-size: 10px; font-weight: 600; opacity: .6; }
+#languageList button:is(:hover, :focus-visible) { background: #ffffff0d; outline-offset: -2px; }
+#languageList button[aria-pressed="true"] { background: #bdf34b15; color: var(--acc); }
+#languageList button[aria-pressed="true"]:focus-visible { outline: 1px solid #bdf34b66; }
+#languageList button[aria-pressed="true"]::after {
+  content: ""; width: 6px; height: 11px; margin-inline-start: auto;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #languageList { animation: reveal-language .18s ease-out; }
+  #language .chevron { transition: transform .18s; }
+}
+@keyframes reveal-language { from { opacity: 0; transform: translateY(-5px) scale(.97); } }
+@media (max-width: 380px) {
+  html:lang(ja) .field { padding-inline: 6px; }
+  html:lang(ja) .field input { width: 48px; }
+}
+html:not(:lang(zh)) .hero-edit { flex-wrap: wrap; justify-content: center; border-radius: 20px; }
+html:not(:lang(zh), :lang(ja)) .caption-unit { display: none; }
+.num, .mirror-count, .brand, .ex-line2, .ex-meta .n { direction: ltr; }
+html[dir="rtl"] #languageList { transform-origin: top left; }
+html[dir="rtl"] :is(.ic-arrow, #planBack svg, #trainBack svg, #mirrorClose svg) { transform: scaleX(-1); }
+html[dir="rtl"] :is(.kicker, .overline, .sec-title, .ex-label, .tap, .btn) { letter-spacing: normal; }
+html[dir="rtl"] .brand { padding: 0 18px 0 0; margin: 0; }
+html[dir="rtl"] .ex-meta { direction: ltr; }
+html[dir="rtl"] .ex-meta .n { unicode-bidi: isolate; }
+html[dir="rtl"] .ex-next b { margin: 0 4px 0 0; }
+html[dir="rtl"] .row-main { padding: 0 0 0 8px; }
+#mirrorHomeSub { display: block; }
+@media (max-width: 420px) {
+  html:is(:lang(ru), :lang(es), :lang(ar)) .row { flex-wrap: wrap; }
+  html:is(:lang(ru), :lang(es), :lang(ar)) .row-main { min-width: 120px; }
+  html:is(:lang(ru), :lang(es), :lang(ar)) .pill { padding-inline: 12px; }
+  html:is(:lang(ru), :lang(es), :lang(ar)) .linkbtn { padding-inline: 7px; font-size: 14px; }
+  html:is(:lang(ru), :lang(es), :lang(ar)) .tap { font-size: clamp(17px, 5vw, 21px); }
+  html:is(:lang(ru), :lang(es), :lang(ar)) .field { padding-inline: 6px; }
+  html:is(:lang(ru), :lang(es), :lang(ar)) .field input { width: 52px; }
+}
 
 html.is-fs .ic-expand { display: none; }
 html:not(.is-fs) .ic-compress { display: none; }
@@ -296,6 +359,15 @@ html:not(.is-fs) .ic-compress { display: none; }
 /* 默认训练的大数字可以改：双击左边的数字设置每组几个，点右边的「/ 15」改总组数 */
 .hero-num.is-editable .dcol { cursor: pointer; transform-origin: 50% 100%; }
 .hero-num.is-editable .num-tail { cursor: pointer; }
+.set-target { display: inline-block; transform-origin: 50% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-num :is(.dcol, .set-target) { transition: rotate .45s ease-out; }
+  .hero-num[data-editing="sets"] .set-target,
+  .hero-num[data-editing="reps"] .dcol {
+    rotate: -12deg;
+    transition: rotate .5s cubic-bezier(.22, 1.85, .36, 1);
+  }
+}
 @media (hover: hover) {
   .hero-num.is-editable .num-tail:hover { color: var(--fg-2); }
 }
@@ -327,7 +399,7 @@ html:not(.is-fs) .ic-compress { display: none; }
 .hero-edit input::-webkit-outer-spin-button,
 .hero-edit input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .hero-edit input::placeholder { font-weight: 500; color: var(--fg-3); }
-/* 填的每组次数飞进左边那个 0 里时用的那个数字 */
+/* 确认时从输入框飞向对应目标的数字 */
 .hero-merge { position: fixed; z-index: 60; pointer-events: none; }
 .hero-merge > span {
   display: block;
@@ -782,18 +854,18 @@ kbd {
   padding: calc(var(--safe-t) + 62px) 16px 0;
 }
 .toast {
-  max-width: 100%;
+  max-width: min(100%, 38rem);
   padding: 9px 18px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 20px;
   background: var(--surface);
   box-shadow: 0 12px 32px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
   font-size: 14px;
   font-weight: 500;
   color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .dialog-layer {
   display: flex;
@@ -854,6 +926,16 @@ kbd {
   <section class="view view-home" id="view-home" aria-label="训练准备">
     <header class="topbar" data-in="fade">
       <div class="brand"><i class="brand-dot" aria-hidden="true"></i>SETS</div>
+      <div class="language">
+        <button id="language" type="button" aria-label="语言" aria-controls="languageList" aria-expanded="false">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+          </svg>
+          <span id="languageCode" aria-hidden="true">中</span>
+          <svg class="chevron" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 1l4 4 4-4"/></svg>
+        </button>
+        <div id="languageList" role="group" aria-label="语言" hidden></div>
+      </div>
       <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
         <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
         <svg class="ic ic-compress" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
@@ -934,9 +1016,9 @@ kbd {
       <div class="stage-info">
         <div class="big" id="big" role="img" data-in="rise" data-delay="0"></div>
         <p class="caption" data-in="rise" data-delay="45">
-          <span>已完成<b class="roll" id="capDone"></b>组</span>
+          <span>已完成<b class="roll" id="capDone"></b><span class="caption-unit">组</span></span>
           <i class="caption-dot" aria-hidden="true"></i>
-          <span>剩余<b class="roll" id="capLeft"></b>组</span>
+          <span>剩余<b class="roll" id="capLeft"></b><span class="caption-unit">组</span></span>
         </p>
         <div class="ticks" id="ticks" aria-hidden="true" data-in="rise" data-delay="90"></div>
         <div class="exercise" id="exercise" hidden data-in="rise" data-delay="135">
@@ -980,7 +1062,7 @@ kbd {
           <circle cx="36" cy="36" r="33"/>
           <path d="M23 37.5l9 9L50 27"/>
         </svg>
-        <p class="kicker" data-in="rise" data-delay="120">TRAINING COMPLETED</p>
+        <p class="kicker" data-in="rise" data-delay="120">训练结束</p>
         <div class="done-num" id="doneNum" role="img" data-in="rise" data-delay="170"></div>
         <p class="done-title" data-in="rise" data-delay="215">全部完成</p>
         <p class="done-meta" id="doneMeta" data-in="rise" data-delay="245"></p>
@@ -1112,6 +1194,345 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
 (() => {
   'use strict';
 
+  // 中文原文作为键，{0} 等占位符可按语序调整，用户输入只作为参数。
+  const messages = {
+    "不认识的控制命令": ["Unknown command.", "不明なコマンドです。", "Неизвестная команда.", "Comando desconocido.", "أمر غير معروف."],
+    "控制消息格式不对": ["Invalid command format.", "コマンド形式が無効です。", "Неверный формат команды.", "Formato de comando no válido.", "صيغة الأمر غير صحيحة."],
+    "图像帧格式不对，已丢弃": ["Invalid frame skipped.", "無効なフレームをスキップしました。", "Некорректный кадр пропущен.", "Fotograma no válido omitido.", "تم تخطي إطار غير صالح."],
+    "帧编号没有递增，已丢弃": ["Out-of-order frame skipped.", "順序が不正なフレームをスキップしました。", "Нарушен порядок кадров. Кадр пропущен.", "Se omitió un fotograma fuera de orden.", "تم تخطي إطار خارج التسلسل."],
+    "抓帧时间戳没有递增，已丢弃": ["Skipped frame with an outdated timestamp.", "時刻が古いフレームをスキップしました。", "Пропущен кадр с устаревшей меткой времени.", "Se omitió un fotograma con una marca de tiempo anterior.", "تم تخطي إطار بطابع زمني قديم."],
+    "图像解码失败，已丢弃": ["Unreadable frame skipped.", "読み込めないフレームをスキップしました。", "Не удалось прочитать кадр. Кадр пропущен.", "Se omitió un fotograma ilegible.", "تعذرت قراءة الإطار وتم تخطيه."],
+    "模型还没有准备好，请稍等": ["Model loading. Please wait.", "モデルの準備中です。お待ちください。", "Модель загружается. Подождите.", "Cargando el modelo. Espera un momento.", "جارٍ تحميل النموذج. يرجى الانتظار."],
+    "不认识的动作": ["Unknown exercise.", "不明な種目です。", "Неизвестное упражнение.", "Ejercicio desconocido.", "تمرين غير معروف."],
+    "请先选择动作": ["Choose an exercise first.", "先に種目を選んでください。", "Сначала выберите упражнение.", "Selecciona primero un ejercicio.", "اختر تمرينًا أولًا."],
+    "训练进行中不能做这个操作，请先结束训练": ["End your workout first.", "先にトレーニングを終了してください。", "Сначала завершите тренировку.", "Primero termina el entrenamiento.", "أنه التدريب أولًا."],
+    "训练已经暂停，请点「继续」或「结束训练」": ["Already paused. Tap Resume or End workout.", "一時停止中です。再開または終了してください。", "Уже на паузе. Продолжите или завершите тренировку.", "Ya está en pausa. Reanuda o termina el entrenamiento.", "التدريب متوقف مؤقتًا. استأنفه أو أنهه."],
+    "现在没有在暂停": ["Workout is not paused.", "一時停止していません。", "Тренировка не на паузе.", "El entrenamiento no está en pausa.", "التدريب ليس متوقفًا مؤقتًا."],
+    "本地识别出错了，请点「重新连接」；反复出现时请看服务窗口里的报错": ["Tracking failed. Tap Reconnect. If it persists, check the service window.", "認識エラーです。再接続してください。繰り返す場合はサービス画面をご確認ください。", "Ошибка распознавания. Повторите подключение. Если ошибка повторится, проверьте окно службы.", "Error de seguimiento. Pulsa Reconectar. Si persiste, revisa la ventana del servicio.", "تعذر التتبع. اضغط على إعادة الاتصال. إذا تكرر الخطأ فراجع نافذة الخدمة."],
+    "有一条消息无法发送": ["Message delivery failed.", "メッセージの送信に失敗しました。", "Не удалось отправить сообщение.", "No se pudo enviar el mensaje.", "تعذر إرسال الرسالة."],
+    "做完一组，点一下。极简的训练组数计数器。": ["A simple workout counter. Tap once after each set.", "セットごとにタップするシンプルなトレーニングカウンター。", "Простой счётчик подходов. Одно нажатие после каждого подхода.", "Contador de series. Un toque al terminar cada serie.", "عدّاد بسيط للمجموعات. اضغط مرة بعد كل مجموعة."],
+    "训练结束": ["TRAINING COMPLETED", "トレーニング終了", "ТРЕНИРОВКА ЗАВЕРШЕНА", "ENTRENAMIENTO COMPLETADO", "اكتمل التدريب"],
+    "语言": ["Language", "言語", "Язык", "Idioma", "اللغة"],
+    "训练准备": ["Workout setup", "トレーニング準備", "Подготовка", "Preparación", "إعداد التدريب"],
+    "切换全屏": ["Toggle fullscreen", "全画面表示を切り替え", "Переключить полноэкранный режим", "Alternar pantalla completa", "تبديل وضع ملء الشاشة"],
+    "全屏": ["Fullscreen", "全画面", "Во весь экран", "Pantalla completa", "ملء الشاشة"],
+    "默认训练": ["Quick workout", "基本トレーニング", "Быстрая тренировка", "Entrenamiento rápido", "تدريب سريع"],
+    "做完一组，点一下。": ["Tap once after each set.", "1セット終わるたびにタップ。", "Нажимайте после каждого подхода.", "Toca al terminar cada serie.", "اضغط بعد كل مجموعة."],
+    "每组几个": ["Reps per set", "セットごとの回数", "Повторения", "Reps por serie", "التكرارات لكل مجموعة"],
+    "不限": ["Any", "自由", "Любое", "Libre", "حر"],
+    "确定": ["OK", "決定", "ОК", "Listo", "تم"],
+    "不设计数": ["Clear target", "目標なし", "Без цели", "Sin objetivo", "بلا هدف"],
+    "开始训练": ["Start workout", "スタート", "Начать тренировку", "Empezar a entrenar", "بدء التدريب"],
+    "重新开始": ["Restart", "最初から", "Заново", "Reiniciar", "إعادة البدء"],
+    "放弃这次训练": ["Discard workout", "トレーニングを破棄", "Отменить тренировку", "Descartar sesión", "إلغاء التدريب"],
+    "AI 健身镜": ["AI Mirror", "AIフィットネスミラー", "ИИ-зеркало", "Espejo IA", "مرآة ذكية"],
+    "对着摄像头做动作，自动数次数（需要先启动本地服务）": ["Start the local service to count reps on camera.", "ローカルサービスを起動すると、カメラで回数を自動計測できます。", "Запустите локальную службу для подсчёта повторений с камеры.", "Inicia el servicio local para contar repeticiones con la cámara.", "شغّل الخدمة المحلية لعدّ التكرارات بالكاميرا."],
+    "打开健身镜": ["Open mirror", "ミラーを開く", "Открыть", "Abrir", "فتح المرآة"],
+    "开始新的训练": ["New workout", "新しいトレーニング", "Новая тренировка", "Nuevo entrenamiento", "تدريب جديد"],
+    "默认计数": ["Quick count", "クイック計測", "Счётчик", "Conteo rápido", "عدّ سريع"],
+    "开始": ["Start", "開始", "Старт", "Empezar", "ابدأ"],
+    "自定义计划": ["Custom plan", "マイプラン", "Мой план", "Mi rutina", "خطتي"],
+    "编辑": ["Edit", "編集", "Правка", "Editar", "تعديل"],
+    "创建": ["Create", "作成", "Создать", "Crear", "إنشاء"],
+    "进度自动保存在本机浏览器，刷新或误关都不会丢。": ["Progress is saved in this browser, even if you close the tab.", "進捗はこのブラウザに自動保存され、タブを閉じても残ります。", "Прогресс сохраняется в этом браузере, даже если закрыть вкладку.", "Tu progreso se guarda en este navegador aunque cierres la pestaña.", "يُحفظ تقدّمك في هذا المتصفح حتى بعد إغلاق علامة التبويب."],
+    "正在训练": ["Workout", "トレーニング中", "Тренировка", "Entrenamiento", "التدريب"],
+    "返回主页": ["Home", "ホームへ", "На главную", "Inicio", "الرئيسية"],
+    "返回主页（进度会保留）": ["Go home and keep progress", "進捗を保存してホームへ", "На главную с сохранением прогресса", "Volver al inicio y guardar el progreso", "العودة للرئيسية مع حفظ التقدّم"],
+    "已完成": ["Done", "完了", "Готово", "Hechas", "اكتمل"],
+    "剩余": ["Left", "残り", "Осталось", "Quedan", "المتبقي"],
+    "组": ["sets", "セット", "подх.", "series", "مجموعات"],
+    "当前动作": ["Current exercise", "現在の種目", "Упражнение", "Ejercicio actual", "التمرين الحالي"],
+    "完成一组": ["Log set", "セット完了", "Зачесть подход", "Anotar serie", "تسجيل مجموعة"],
+    "撤销上一步": ["Undo last set", "直前のセットを取り消す", "Отменить подход", "Deshacer última serie", "التراجع عن آخر مجموعة"],
+    "空格": ["Space", "スペース", "Пробел", "Espacio", "مسافة"],
+    "撤销": ["Undo", "取り消す", "Отменить", "Deshacer", "تراجع"],
+    "训练完成": ["Workout complete", "トレーニング完了", "Тренировка завершена", "Entrenamiento completado", "اكتمل التدريب"],
+    "全部完成": ["All done", "全セット完了", "Всё готово", "¡Lo lograste!", "أحسنت!"],
+    "再来一次": ["Go again", "もう一度", "Повторить", "Repetir", "مرة أخرى"],
+    "误触了？撤销上一步": ["Tapped by mistake? Undo", "押し間違えたら取り消す", "Нажали случайно? Отменить", "¿Fue un error? Deshacer", "ضغطت بالخطأ؟ تراجع"],
+    "返回": ["Back", "戻る", "Назад", "Volver", "رجوع"],
+    "返回（修改会自动保存）": ["Go back and save changes", "変更を保存して戻る", "Назад с сохранением изменений", "Volver y guardar cambios", "الرجوع وحفظ التغييرات"],
+    "添加动作": ["Add exercise", "種目を追加", "Добавить упражнение", "Añadir ejercicio", "إضافة تمرين"],
+    "关闭健身镜": ["Close mirror", "ミラーを閉じる", "Закрыть зеркало", "Cerrar espejo", "إغلاق المرآة"],
+    "摄像头还没打开": ["Camera off", "カメラはオフです", "Камера выключена", "Cámara apagada", "الكاميرا متوقفة"],
+    "调试信息": ["Diagnostics", "診断情報", "Диагностика", "Diagnóstico", "التشخيص"],
+    "选择动作": ["Choose exercise", "種目を選択", "Выбор упражнения", "Elegir ejercicio", "اختيار تمرين"],
+    "哑铃侧平举": ["Lateral raise", "サイドレイズ", "Махи в стороны", "Elevación lateral", "رفع جانبي"],
+    "哑铃推肩": ["Shoulder press", "ショルダープレス", "Жим вверх", "Press de hombros", "ضغط الكتفين"],
+    "开始自动计数": ["Start counting", "自動計測を開始", "Начать подсчёт", "Empezar conteo", "بدء العدّ"],
+    "结束训练": ["End workout", "終了", "Завершить", "Terminar", "إنهاء التدريب"],
+    "取消": ["Cancel", "キャンセル", "Отмена", "Cancelar", "إلغاء"],
+    "俯卧撑": ["Push-ups", "腕立て伏せ", "Отжимания", "Flexiones", "تمرين الضغط"],
+    "深蹲": ["Squats", "スクワット", "Приседания", "Sentadillas", "القرفصاء"],
+    "仰卧起坐": ["Sit-ups", "上体起こし", "Подъёмы корпуса", "Abdominales", "تمرين البطن"],
+    "引体向上": ["Pull-ups", "懸垂", "Подтягивания", "Dominadas", "العقلة"],
+    "卷腹": ["Crunches", "クランチ", "Скручивания", "Encogimientos", "كرنش"],
+    "平板支撑": ["Plank", "プランク", "Планка", "Plancha", "بلانك"],
+    "弓步蹲": ["Lunges", "ランジ", "Выпады", "Zancadas", "اندفاع"],
+    "臀桥": ["Glute bridges", "ヒップリフト", "Ягодичный мост", "Puente de glúteos", "جسر الأرداف"],
+    "卧推": ["Bench press", "ベンチプレス", "Жим лёжа", "Press de banca", "ضغط الصدر"],
+    "硬拉": ["Deadlift", "デッドリフト", "Становая тяга", "Peso muerto", "الرفعة الميتة"],
+    "双杠臂屈伸": ["Dips", "ディップス", "Брусья", "Fondos", "المتوازي"],
+    "深蹲跳": ["Jump squats", "ジャンプスクワット", "Выпрыгивания", "Sentadilla con salto", "قرفصاء مع قفز"],
+    "开合跳": ["Jumping jacks", "ジャンピングジャック", "Прыжки звёздочкой", "Saltos de tijera", "قفز الفراشة"],
+    "波比跳": ["Burpees", "バーピー", "Бёрпи", "Burpees", "بيربي"],
+    "登山跑": ["Mountain climbers", "マウンテンクライマー", "Скалолаз", "Escaladores", "تسلّق الجبل"],
+    "俄罗斯转体": ["Russian twists", "ロシアンツイスト", "Русские скручивания", "Giros rusos", "التواء روسي"],
+    "提踵": ["Calf raises", "カーフレイズ", "Подъёмы на носки", "Elevación de talones", "رفع الكعبين"],
+    "超人式": ["Superman", "スーパーマン", "Супермен", "Superman", "سوبرمان"],
+    "其他页面已更新训练，请刷新后再操作": ["Workout updated in another tab. Refresh to continue.", "別のタブで更新されました。再読み込みしてください。", "Тренировка изменена в другой вкладке. Обновите страницу.", "El entrenamiento cambió en otra pestaña. Recarga la página.", "تغيّر التدريب في علامة تبويب أخرى. أعد تحميل الصفحة."],
+    "动作 {0}": ["Exercise {0}", "種目 {0}", "Упражнение {0}", "Ejercicio {0}", "تمرين {0}"],
+    "这个浏览器无法保存进度，刷新后会丢失": ["Progress cannot be saved in this browser. Refreshing will clear it.", "このブラウザでは進捗を保存できません。再読み込みすると消えます。", "Браузер не сохраняет прогресс. При обновлении страницы он будет потерян.", "Este navegador no guarda el progreso. Se perderá al recargar.", "لا يدعم هذا المتصفح حفظ التقدّم. ستفقده عند إعادة تحميل الصفحة."],
+    "开始新的训练？": ["Start a new workout?", "新しいトレーニングを開始しますか？", "Начать новую тренировку?", "¿Empezar otro entrenamiento?", "هل تبدأ تدريبًا جديدًا؟"],
+    "当前训练做到 {0} / {1} 组，开始新的训练会清除这份进度。": ["Starting over will clear your progress ({0} / {1} sets).", "現在の進捗（{0} / {1} セット）は消去されます。", "Текущий прогресс ({0} из {1}) будет удалён.", "Se borrará tu progreso actual ({0} de {1} series).", "سيُحذف تقدّمك الحالي ({0} من {1})."],
+    "开始新的": ["Start new", "新しく開始", "Начать", "Empezar", "ابدأ"],
+    "重新开始？": ["Restart workout?", "最初からやり直しますか？", "Начать заново?", "¿Reiniciar el entrenamiento?", "هل تبدأ من جديد؟"],
+    "进度会回到 0 / {0} 组，动作和组数保持不变。": ["Reset to 0 / {0} sets and keep the same exercises and targets.", "種目と目標を維持し、0 / {0} セットに戻します。", "Счётчик вернётся к 0 из {0}. Упражнения и цели сохранятся.", "Volverás a 0 de {0} series con los mismos ejercicios y objetivos.", "سيعود العدّ إلى 0 من {0} مع بقاء التمارين والأهداف."],
+    "放弃这次训练？": ["Discard this workout?", "トレーニングを破棄しますか？", "Отменить тренировку?", "¿Descartar el entrenamiento?", "هل تريد إلغاء التدريب؟"],
+    "当前进度 {0} / {1} 组会被清除，无法恢复。": ["Your progress ({0} / {1} sets) will be lost permanently.", "進捗（{0} / {1} セット）は消去され、復元できません。", "Прогресс ({0} из {1}) будет удалён безвозвратно.", "Perderás el progreso ({0} de {1} series) de forma permanente.", "سيُحذف تقدّمك ({0} من {1}) نهائيًا."],
+    "放弃训练": ["Discard", "破棄", "Удалить", "Descartar", "حذف"],
+    "{0} 完成 · 接下来 {1}": ["{0} done · Next: {1}", "{0} 完了 · 次は {1}", "{0} — готово · Далее: {1}", "{0} completado · Sigue: {1}", "اكتمل {0} · التالي: {1}"],
+    "第 ": ["Set ", "第", "Подход ", "Serie ", "المجموعة "],
+    " 组": ["", " セット", "", "", ""],
+    "每组": ["", "各", "", "", ""],
+    " 次": [" reps", " 回", " повт.", " reps", " تكرار"],
+    "下一个": ["Next", "次の種目", "Далее", "Siguiente", "التالي"],
+    "已完成 {0} 组，共 {1} 组，剩余 {2} 组": ["{0} of {1} sets done, {2} left", "全{1}セット中{0}セット完了、残り{2}セット", "Готово: {0} из {1}, осталось: {2}", "{0} de {1} series hechas, quedan {2}", "اكتمل {0} من {1}، المتبقي {2}"],
+    "完成最后一组": ["Log final set", "最終セット完了", "Завершить", "Última serie", "تسجيل آخر مجموعة"],
+    "当前动作 {0}。": ["Current exercise: {0}.", "現在の種目は{0}です。", "Упражнение: {0}.", "Ejercicio actual: {0}.", "التمرين الحالي: {0}."],
+    "已完成 {0} 组，剩余 {1} 组。{2}": ["{0} done, {1} left. {2}", "{0}セット完了、残り{1}セット。{2}", "Готово: {0}, осталось: {1}. {2}", "Hechas: {0}, quedan: {1}. {2}", "اكتمل {0}، المتبقي {1}. {2}"],
+    "AI 健身镜 · SETS": ["AI Mirror · SETS", "AIフィットネスミラー · SETS", "ИИ-зеркало · SETS", "Espejo IA · SETS", "مرآة ذكية · SETS"],
+    "完成 {0} / {1} · SETS": ["Done {0} / {1} · SETS", "完了 {0} / {1} · SETS", "Готово {0} из {1} · SETS", "Hechas {0} de {1} · SETS", "اكتمل {0} من {1} · SETS"],
+    "全部完成，{0} / {1} 组": ["All done, {0} / {1} sets", "全{1}セット中{0}セット完了", "Всё готово, {0} из {1}", "Todo listo, {0} de {1} series", "اكتمل التدريب، {0} من {1}"],
+    "用时 {0}": ["Time {0}", "所要時間 {0}", "Время: {0}", "Tiempo: {0}", "الوقت: {0}"],
+    "{0} 组 × {1} 次": ["{0} × {1} reps", "{0}セット × {1}回", "{0} × {1} повт.", "{0} × {1} reps", "\u2066{0} × {1}\u2069 تكرار"],
+    "SETS · 训练计数器": ["SETS · Workout counter", "SETS · トレーニングカウンター", "SETS · Счётчик подходов", "SETS · Contador de series", "SETS · عدّاد المجموعات"],
+    "训练进行中": ["Workout in progress", "トレーニング中", "Идёт тренировка", "Entrenamiento en curso", "التدريب جارٍ"],
+    "已完成 {0} 组，剩余 {1} 组": ["{0} done, {1} left", "{0}セット完了、残り{1}セット", "Готово: {0}, осталось: {1}", "Hechas: {0}, quedan: {1}", "اكتمل {0}، المتبقي {1}"],
+    " · 当前 {0}": [" · Now: {0}", " · 現在 {0}", " · Сейчас: {0}", " · Ahora: {0}", " · الآن: {0}"],
+    "继续训练": ["Resume workout", "トレーニングを再開", "Продолжить", "Reanudar", "استئناف التدريب"],
+    "{0} {1} 组 × {2} 个": ["{0} {1} × {2}", "{0} {1}セット × {2}回", "{0} {1} × {2}", "{0} {1} × {2}", "{0} \u2066{1} × {2}\u2069"],
+    "每组 {0} 个 · 做完一组，点一下。": ["{0} reps per set · Tap after each set.", "各{0}回 · セットごとにタップ。", "Повторений: {0} · Нажимайте после каждого подхода.", "{0} reps por serie · Toca tras cada serie.", "التكرارات: {0} · اضغط بعد كل مجموعة."],
+    "训练进行中，已完成 {0} 组，共 {1} 组": ["Workout in progress, {0} of {1} sets done", "トレーニング中、全{1}セット中{0}セット完了", "Идёт тренировка. Готово: {0} из {1}", "En curso: {0} de {1} series", "التدريب جارٍ، اكتمل {0} من {1}"],
+    "自定义计划，共 {0} 组": ["Custom plan · {0} sets", "マイプラン · 全{0}セット", "Мой план · Подходов: {0}", "Mi rutina · Series: {0}", "خطتي · عدد المجموعات: {0}"],
+    "默认训练，已完成 0 组，共 {0} 组": ["Quick workout, 0 of {0} sets done", "基本トレーニング、全{0}セット中0セット完了", "Быстрая тренировка, 0 из {0}", "Entrenamiento rápido, 0 de {0} series", "تدريب سريع، 0 من {0}"],
+    "{0} 组 · 每组 {1} 个": ["Sets: {0} · Reps: {1}", "{0}セット · 各{1}回", "Подходов: {0} · Повторений: {1}", "Series: {0} · Reps: {1}", "المجموعات: {0} · التكرارات: {1}"],
+    "{0} 组 · 不设计划，只数组数": ["Sets: {0} · No rep target", "{0}セット · 回数指定なし", "Подходов: {0} · Без цели повторений", "Series: {0} · Sin objetivo de reps", "المجموعات: {0} · بلا هدف للتكرارات"],
+    "共 {0} 组": ["Total sets: {0}", "全{0}セット", "Всего подходов: {0}", "Total de series: {0}", "إجمالي المجموعات: {0}"],
+    "设置每个动作的组数和次数": ["Set targets for each exercise.", "種目ごとにセット数と回数を設定", "Задайте подходы и повторения.", "Elige las series y repeticiones.", "حدّد المجموعات والتكرارات لكل تمرين."],
+    "共几组": ["Total sets", "セット数", "Подходы", "Series", "عدد المجموعات"],
+    "这个动作": ["this exercise", "この種目", "это упражнение", "este ejercicio", "هذا التمرين"],
+    "上移": ["Move up: ", "上へ移動：", "Выше: ", "Subir: ", "نقل لأعلى: "],
+    "下移": ["Move down: ", "下へ移動：", "Ниже: ", "Bajar: ", "نقل لأسفل: "],
+    "删除": ["Delete: ", "削除：", "Удалить: ", "Eliminar: ", "حذف: "],
+    "动作名称": ["Exercise name", "種目名", "Упражнение", "Nombre del ejercicio", "اسم التمرين"],
+    "动作 {0} 名称": ["Exercise {0} name", "種目{0}の名前", "Название упражнения {0}", "Nombre del ejercicio {0}", "اسم التمرين {0}"],
+    "组数": ["Sets", "セット数", "Подходы", "Series", "المجموعات"],
+    "每组次数": ["Reps per set", "セットごとの回数", "Повторения за подход", "Repeticiones por serie", "التكرارات لكل مجموعة"],
+    "次 / 组": ["reps", "回 / セット", "повт.", "reps", "تكرار"],
+    "{0} 个动作 · ": ["Exercises: {0} · ", "{0}種目 · ", "Упражнений: {0} · ", "Ejercicios: {0} · ", "التمارين: {0} · "],
+    "还没有动作，先添加一个": ["Add your first exercise", "種目を追加してください", "Добавьте первое упражнение", "Añade tu primer ejercicio", "أضف أول تمرين"],
+    "这个浏览器不允许进入全屏": ["Fullscreen is unavailable in this browser.", "このブラウザでは全画面にできません。", "Полноэкранный режим недоступен.", "Pantalla completa no disponible.", "وضع ملء الشاشة غير متاح."],
+    "双击左侧设置次数，点击右侧设置组数": ["Double-tap the left number for reps. Tap the right for sets.", "左をダブルタップで回数、右をタップでセット数を設定", "Дважды нажмите слева для повторений, справа — для подходов.", "Toca dos veces a la izquierda para las repeticiones y una a la derecha para las series.", "اضغط مرتين على الرقم الأيسر للتكرارات ومرة على الأيمن للمجموعات."],
+    "请从双臂自然下垂开始": ["Start with your arms at your sides.", "両腕を自然に下ろして始めてください。", "Начните с опущенными вдоль тела руками.", "Empieza con los brazos a los lados.", "ابدأ وذراعاك بجانب جسمك."],
+    "请从哑铃放在耳边开始": ["Start with the weights beside your ears.", "ダンベルを耳の横に構えてください。", "Держите гантели на уровне ушей.", "Coloca las mancuernas junto a las orejas.", "ابدأ والدمبلان بجوار أذنيك."],
+    "本地 AI 服务没有启动。请先双击 启动本地服务.bat，等浏览器自动打开后再试。": ["Run 启动本地服务.bat and wait for the browser to open.", "「启动本地服务.bat」を実行し、ブラウザが開くまでお待ちください。", "Запустите 启动本地服务.bat и дождитесь открытия браузера.", "Ejecuta 启动本地服务.bat y espera a que se abra el navegador.", "شغّل \u2066启动本地服务.bat\u2069 وانتظر فتح المتصفح."],
+    "本地 AI 模型加载失败：": ["Could not load the local model: ", "ローカルモデルの読み込み失敗：", "Ошибка загрузки модели: ", "Error al cargar el modelo local: ", "تعذّر تحميل النموذج المحلي: "],
+    "本地 AI 服务一直没有准备好，请看 启动本地服务.bat 的窗口里有没有报错。": ["Service timed out. Check the 启动本地服务.bat window for errors.", "起動がタイムアウトしました。「启动本地服务.bat」の画面をご確認ください。", "Время ожидания истекло. Проверьте окно 启动本地服务.bat.", "Se agotó el tiempo. Revisa la ventana de 启动本地服务.bat.", "انتهت المهلة. راجع نافذة \u2066启动本地服务.bat\u2069."],
+    "这个浏览器不支持调用摄像头，请用新版 Chrome 或 Edge。": ["Camera access requires a recent version of Chrome or Edge.", "最新版のChromeまたはEdgeでカメラをお使いください。", "Для доступа к камере обновите Chrome или Edge.", "Usa una versión reciente de Chrome o Edge para acceder a la cámara.", "استخدم إصدارًا حديثًا من Chrome أو Edge لتشغيل الكاميرا."],
+    "浏览器不允许在这个页面使用摄像头，请用 http://127.0.0.1:8765/ 打开网页。": ["For camera access, open http://127.0.0.1:8765/", "カメラを使うには http://127.0.0.1:8765/ を開いてください。", "Для доступа к камере откройте http://127.0.0.1:8765/", "Para usar la cámara, abre http://127.0.0.1:8765/", "لاستخدام الكاميرا افتح \u2066http://127.0.0.1:8765/\u2069"],
+    "摄像头权限被拒绝了。请在浏览器地址栏的权限设置里允许摄像头，再重新打开健身镜。": ["Allow camera access in the address bar, then reopen the mirror.", "アドレスバーからカメラを許可し、ミラーを開き直してください。", "Разрешите доступ к камере в адресной строке и снова откройте зеркало.", "Permite el acceso a la cámara en la barra de direcciones y vuelve a abrir el espejo.", "اسمح بالكاميرا من شريط العنوان ثم افتح المرآة مجددًا."],
+    "没有找到摄像头。": ["No camera found.", "カメラが見つかりません。", "Камера не найдена.", "No se encontró la cámara.", "لم يتم العثور على كاميرا."],
+    "摄像头打不开，可能正被其他程序占用（比如会议软件）。关掉占用摄像头的程序再试。": ["Close any other apps using the camera and try again.", "カメラを使用中のアプリを閉じて、再試行してください。", "Закройте другие приложения, использующие камеру, и повторите попытку.", "Cierra las otras aplicaciones que usan la cámara e inténtalo de nuevo.", "أغلق التطبيقات الأخرى التي تستخدم الكاميرا وحاول مجددًا."],
+    "摄像头画面一直没出来，请重新打开健身镜。": ["Camera timed out. Reopen the mirror.", "カメラが応答しません。ミラーを開き直してください。", "Камера не отвечает. Снова откройте зеркало.", "La cámara no responde. Vuelve a abrir el espejo.", "الكاميرا لا تستجيب. افتح المرآة مجددًا."],
+    "摄像头断开了，请检查连接后重新打开健身镜。": ["Check your camera connection and reopen the mirror.", "カメラの接続を確認し、ミラーを開き直してください。", "Проверьте подключение камеры и снова откройте зеркало.", "Comprueba la conexión de la cámara y vuelve a abrir el espejo.", "تحقق من توصيل الكاميرا ثم افتح المرآة مجددًا."],
+    "连不上本地识别服务，请确认 启动本地服务.bat 的窗口还开着。": ["Cannot connect. Check that 启动本地服务.bat is running.", "接続できません。「启动本地服务.bat」が起動中か確認してください。", "Нет соединения. Убедитесь, что запущен 启动本地服务.bat.", "Sin conexión. Comprueba que 启动本地服务.bat siga abierto.", "تعذّر الاتصال. تأكد من تشغيل \u2066启动本地服务.bat\u2069."],
+    "健身镜已经在另一个页面打开了，请先关闭那边的健身镜。": ["Close the mirror in the other tab first.", "別のタブのミラーを先に閉じてください。", "Сначала закройте зеркало в другой вкладке.", "Cierra primero el espejo en la otra pestaña.", "أغلق المرآة في علامة التبويب الأخرى أولًا."],
+    "本地 AI 模型还没准备好，请稍等几秒再打开健身镜。": ["Model not ready. Wait a few seconds and reopen the mirror.", "モデルを準備中です。少し待ってから開き直してください。", "Модель не готова. Через несколько секунд откройте зеркало снова.", "El modelo aún no está listo. Vuelve a abrir el espejo en unos segundos.", "النموذج غير جاهز. انتظر قليلًا ثم افتح المرآة مجددًا."],
+    "本地识别服务没有响应，请看 启动本地服务.bat 的窗口。": ["Service unresponsive. Check the 启动本地服务.bat window.", "応答がありません。「启动本地服务.bat」の画面をご確認ください。", "Служба не отвечает. Проверьте окно 启动本地服务.bat.", "El servicio no responde. Revisa la ventana de 启动本地服务.bat.", "الخدمة لا تستجيب. راجع نافذة \u2066启动本地服务.bat\u2069."],
+    "打开健身镜失败": ["Could not open the mirror", "ミラーを開けませんでした", "Не удалось открыть зеркало", "No se pudo abrir el espejo", "تعذّر فتح المرآة"],
+    "完成本组": ["Finish set", "セット完了", "Зачесть подход", "Cerrar serie", "إنهاء المجموعة"],
+    "暂停": ["Pause", "一時停止", "Пауза", "Pausa", "إيقاف مؤقت"],
+    "继续": ["Resume", "再開", "Продолжить", "Reanudar", "استئناف"],
+    "重新连接": ["Reconnect", "再接続", "Подключиться", "Reconectar", "إعادة الاتصال"],
+    "没有检测到人，请站到摄像头前": ["Stand in front of the camera.", "カメラの前に立ってください。", "Встаньте перед камерой.", "Ponte frente a la cámara.", "قف أمام الكاميرا."],
+    "有肩膀没识别到，请正对摄像头，让双肩都在画面里": ["Face the camera with both shoulders in view.", "カメラに向かい、両肩を画面に入れてください。", "Повернитесь к камере, чтобы были видны оба плеча.", "Mira a la cámara con ambos hombros visibles.", "واجه الكاميرا وأظهر كتفيك."],
+    "请靠近一点、正对摄像头": ["Move closer and face the camera.", "少し近づいて正面を向いてください。", "Подойдите ближе и повернитесь к камере.", "Acércate y mira a la cámara.", "اقترب وواجه الكاميرا."],
+    "请站正，或者把摄像头摆正": ["Stand straight or level the camera.", "まっすぐ立つか、カメラを水平にしてください。", "Выпрямитесь или выровняйте камеру.", "Enderézate o nivela la cámara.", "قف باستقامة أو عدّل مستوى الكاميرا."],
+    "请正对摄像头": ["Face the camera.", "カメラに正対してください。", "Повернитесь к камере.", "Mira a la cámara.", "واجه الكاميرا."],
+    "请站正": ["Stand straight.", "まっすぐ立ってください。", "Встаньте прямо.", "Enderézate.", "قف باستقامة."],
+    "请站正、正对摄像头": ["Stand straight and face the camera.", "まっすぐ立ってカメラに向いてください。", "Встаньте прямо лицом к камере.", "Enderézate de cara a la cámara.", "قف باستقامة في مواجهة الكاميرا."],
+    "左臂没有跟上，这次不算": ["Left arm lagged. Rep skipped.", "左腕が遅れたためカウントされません。", "Левая рука отстаёт. Повтор не засчитан.", "El brazo izquierdo se retrasó. No se contó.", "تأخرت الذراع اليسرى. لم يُحتسب التكرار."],
+    "右臂没有跟上，这次不算": ["Right arm lagged. Rep skipped.", "右腕が遅れたためカウントされません。", "Правая рука отстаёт. Повтор не засчитан.", "El brazo derecho se retrasó. No se contó.", "تأخرت الذراع اليمنى. لم يُحتسب التكرار."],
+    "左臂": ["Left arm", "左腕", "Левая рука", "Brazo izquierdo", "الذراع اليسرى"],
+    "右臂": ["Right arm", "右腕", "Правая рука", "Brazo derecho", "الذراع اليمنى"],
+    "没有到位，这次不算": [" too low. Rep skipped.", "の高さが足りないためカウントされません。", " слишком низко. Повтор не засчитан.", " demasiado bajo. No se contó.", " منخفضة جدًا. لم يُحتسب التكرار."],
+    "动作太快，这次不算": ["Too fast. Rep skipped.", "速すぎるためカウントされません。", "Слишком быстро. Повтор не засчитан.", "Demasiado rápido. No se contó.", "الحركة سريعة جدًا. لم يُحتسب التكرار."],
+    "动作太慢或中途停住，这次不算": ["Too slow or interrupted. Rep skipped.", "遅すぎるか途中で止まったためカウントされません。", "Слишком медленно или с паузой. Повтор не засчитан.", "Movimiento lento o interrumpido. No se contó.", "الحركة بطيئة أو متقطعة. لم يُحتسب التكرار."],
+    "手臂没识别到，这次不算": ["Arm out of view. Rep skipped.", "腕が見えずカウントされません。", "Рука вне кадра. Повтор не засчитан.", "Brazo fuera de cuadro. No se contó.", "الذراع خارج الإطار. لم يُحتسب التكرار."],
+    "两臂不同步，这次不算": ["Arms out of sync. Rep skipped.", "両腕の動きがずれたためカウントされません。", "Руки не синхронны. Повтор не засчитан.", "Brazos desincronizados. No se contó.", "الذراعان غير متزامنتين. لم يُحتسب التكرار."],
+    "正在识别…": ["Tracking…", "認識中…", "Распознавание…", "Detectando…", "جارٍ التتبع…"],
+    "识别不到完整人体：": ["Body partly out of view. ", "全身を認識できません。", "Тело не полностью в кадре. ", "Parte del cuerpo queda fuera de cuadro. ", "جزء من الجسم خارج الإطار. "],
+    "请调整站位": ["Adjust your position.", "立ち位置を調整してください。", "Измените положение.", "Ajusta tu posición.", "عدّل وضعيتك."],
+    "已推到顶点，慢慢放回耳边": ["At the top. Lower slowly to ear level.", "ゆっくり耳の横まで戻してください。", "Теперь медленно опустите до уровня ушей.", "Baja despacio hasta las orejas.", "اخفض ببطء إلى مستوى الأذنين."],
+    "已抬到位，慢慢放下": ["At the top. Lower slowly.", "ゆっくり下ろしてください。", "Теперь медленно опустите руки.", "Baja los brazos despacio.", "اخفض ذراعيك ببطء."],
+    "正在放下…": ["Lowering…", "下ろしています…", "Опускание…", "Bajando…", "جارٍ الخفض…"],
+    "正在上推…": ["Pressing…", "押し上げています…", "Жим…", "Empujando…", "جارٍ الدفع…"],
+    "正在抬起…": ["Raising…", "上げています…", "Подъём…", "Elevando…", "جارٍ الرفع…"],
+    "请从起始姿势开始": ["Return to the starting position.", "開始姿勢に戻ってください。", "Вернитесь в исходное положение.", "Vuelve a la posición inicial.", "عد إلى وضع البداية."],
+    "正在检查站位…": ["Checking position…", "立ち位置を確認中…", "Проверка положения…", "Comprobando la posición…", "جارٍ التحقق من الوضعية…"],
+    "请选择动作": ["Choose an exercise.", "種目を選んでください。", "Выберите упражнение.", "Elige un ejercicio.", "اختر تمرينًا."],
+    "已就位，可以开始训练": ["In position. Ready to start.", "準備完了。開始できます。", "Положение верное. Можно начинать.", "Posición correcta. Puedes empezar.", "الوضعية صحيحة. يمكنك البدء."],
+    "已就位。请选择动作": ["In position. Choose an exercise.", "準備完了。種目を選んでください。", "Положение верное. Выберите упражнение.", "Posición correcta. Elige un ejercicio.", "الوضعية صحيحة. اختر تمرينًا."],
+    "已暂停。点「继续」后从起始姿势重新开始。": ["Paused. Tap Resume and return to the starting position.", "一時停止中。「再開」を押して開始姿勢に戻ってください。", "Пауза. Нажмите «Продолжить» и вернитесь в исходное положение.", "En pausa. Pulsa Reanudar y vuelve a la posición inicial.", "متوقف مؤقتًا. اضغط على استئناف وعد إلى وضع البداية."],
+    "摄像头断开了，请检查连接后点「重新连接」。": ["Check the camera connection, then tap Reconnect.", "カメラの接続を確認し「再接続」を押してください。", "Проверьте камеру и нажмите «Подключиться».", "Revisa la cámara y pulsa Reconectar.", "تحقق من الكاميرا ثم اضغط على إعادة الاتصال."],
+    "识别出错，已恢复：": ["Tracking recovered: ", "認識を復旧しました：", "Распознавание восстановлено: ", "Seguimiento restablecido: ", "استُعيد التتبع: "],
+    "后端出错，连接已断开。": ["Service error. Disconnected.", "サービスエラーで切断されました。", "Ошибка службы. Соединение прервано.", "Error del servicio. Conexión perdida.", "خطأ في الخدمة. انقطع الاتصال."],
+    "后端连接断开，训练已中断。本组已计数 {0} 次。": ["Disconnected. Workout interrupted at {0} reps this set.", "切断されました。このセットは{0}回で中断しました。", "Связь прервана. Повторений в подходе: {0}.", "Conexión perdida. Repeticiones en esta serie: {0}.", "انقطع الاتصال. التكرارات في هذه المجموعة: {0}."],
+    "后端连接断开。": ["Service disconnected.", "サービスが切断されました。", "Связь со службой прервана.", "Servicio desconectado.", "انقطع الاتصال بالخدمة."],
+    "后端好像没有响应，再等一会儿…": ["Waiting for the service…", "応答を待っています…", "Ожидание ответа службы…", "Esperando al servicio…", "بانتظار استجابة الخدمة…"],
+    "摄像头只有约 {0} 帧/秒，请增加正面照明以减少卡顿。": ["Camera at {0} fps. Add light in front of you for smoother tracking.", "カメラは約{0} fpsです。正面から照明を当ててください。", "Камера: {0} кадр/с. Добавьте освещение спереди.", "Cámara a {0} fps. Añade luz frontal para mejorar el seguimiento.", "الكاميرا تعمل بمعدل {0} إطار في الثانية. أضف إضاءة أمامية."],
+    "没有组数目标": ["No set target", "セット目標なし", "Без цели по подходам", "Sin objetivo de series", "بلا هدف للمجموعات"],
+    "本组 {0} 次，目标 {1}；已完成 {2} 组，{3}": ["Reps: {0}, target: {1}. Sets done: {2}. {3}", "今回{0}回、目標{1}。{2}セット完了、{3}", "Повторений: {0}, цель: {1}. Подходов выполнено: {2}. {3}", "Reps: {0}, objetivo: {1}. Series hechas: {2}. {3}", "التكرارات: {0}، الهدف: {1}. المجموعات المكتملة: {2}. {3}"],
+    "其他页面已更改训练，请重新连接并选择动作。": ["Workout changed in another tab. Reconnect and select an exercise.", "別のタブで変更されました。再接続して種目を選んでください。", "Тренировка изменена в другой вкладке. Подключитесь и выберите упражнение.", "El entrenamiento cambió en otra pestaña. Reconecta y elige un ejercicio.", "تغيّر التدريب في علامة تبويب أخرى. أعد الاتصال واختر تمرينًا."],
+    "本组已记录，识别服务未确认结束。": ["Set saved. Service did not confirm the end.", "セット記録済み。終了の応答がありません。", "Подход записан. Служба не подтвердила завершение.", "Serie guardada. El servicio no confirmó el final.", "حُفظت المجموعة ولم تؤكد الخدمة الانتهاء."],
+    "这套训练全部完成。": ["Workout complete!", "トレーニング完了！", "Тренировка завершена!", "¡Entrenamiento completado!", "اكتمل التدريب!"],
+    "{0}全部完成，接下来是「{1}」。选好动作后点「开始自动计数」。": ["{0} done. Next: {1}. Choose an exercise and tap Start counting.", "{0}完了。次は「{1}」。種目を選んで「自動計測を開始」を押してください。", "{0} — готово. Далее: {1}. Выберите упражнение и нажмите «Начать подсчёт».", "{0} completado. Sigue: {1}. Elige un ejercicio y pulsa Empezar conteo.", "اكتمل {0}. التالي: {1}. اختر تمرينًا واضغط على بدء العدّ."],
+    "本地 AI 模型预热中…": ["Warming up the local model…", "モデルを準備中…", "Подготовка модели…", "Preparando el modelo local…", "جارٍ تجهيز النموذج المحلي…"],
+    "本地 AI 模型加载中…": ["Loading the local model…", "モデルを読み込み中…", "Загрузка модели…", "Cargando el modelo local…", "جارٍ تحميل النموذج المحلي…"],
+    "正在连接本地 AI 服务…": ["Connecting to local AI…", "ローカルAIに接続中…", "Подключение к локальному ИИ…", "Conectando a la IA local…", "جارٍ الاتصال بالذكاء الاصطناعي المحلي…"],
+    "等待摄像头授权…": ["Waiting for camera permission…", "カメラの許可を待っています…", "Ожидание доступа к камере…", "Esperando permiso para la cámara…", "بانتظار إذن الكاميرا…"],
+    "正在连接识别服务…": ["Connecting to tracking service…", "認識サービスに接続中…", "Подключение к службе распознавания…", "Conectando al servicio de seguimiento…", "جارٍ الاتصال بخدمة التتبع…"],
+    "正在重新连接本地识别服务…": ["Reconnecting to tracking service…", "認識サービスに再接続中…", "Повторное подключение…", "Reconectando al servicio…", "جارٍ إعادة الاتصال بخدمة التتبع…"],
+    "选择动作没有成功，请重试": ["Could not select exercise. Try again.", "種目を選び直してください。", "Не удалось выбрать упражнение. Попробуйте ещё раз.", "No se pudo elegir el ejercicio. Inténtalo de nuevo.", "تعذّر اختيار التمرين. حاول مجددًا."],
+    "没能开始计数，请重试": ["Could not start counting. Try again.", "計測できません。再試行してください。", "Не удалось начать подсчёт. Повторите попытку.", "No se pudo iniciar el conteo. Inténtalo de nuevo.", "تعذّر بدء العدّ. حاول مجددًا."],
+    "暂停没有成功": ["Could not pause.", "一時停止できません。", "Не удалось приостановить.", "No se pudo pausar.", "تعذّر الإيقاف المؤقت."],
+    "继续没有成功": ["Could not resume.", "再開できません。", "Не удалось продолжить.", "No se pudo reanudar.", "تعذّر الاستئناف."],
+    "结束没有成功": ["Could not end workout.", "終了できません。", "Не удалось завершить тренировку.", "No se pudo terminar el entrenamiento.", "تعذّر إنهاء التدريب."],
+    "训练结束：本次完成 {0} 次{1}": ["Workout over · {1}: {0} reps", "終了 · {1} {0}回", "Итог · {1}, повторений: {0}", "Fin · {1}: {0} reps", "انتهى التدريب · {1}، التكرارات: {0}"],
+    "训练结束：本次没有计到有效的{0}": ["Workout over · {0}: no valid reps", "終了 · {0}の有効な記録なし", "Итог · {0}: нет зачтённых повторений", "Fin · {0}: sin repeticiones válidas", "انتهى التدريب · {0} بلا تكرارات صحيحة"],
+    "本次完成 {0} 次": ["Reps completed: {0}", "今回の記録：{0}回", "Выполнено повторений: {0}", "Repeticiones: {0}", "التكرارات المكتملة: {0}"],
+    "摄像头 ": ["Camera ", "カメラ ", "Камера ", "Cámara ", "الكاميرا "],
+    " fps   编码 ": [" fps   Encode ", " fps   エンコード ", " кадр/с   Кодирование ", " fps   Codificación ", " إطار/ث   ترميز "],
+    "延迟 p50 ": ["Latency p50 ", "遅延 p50 ", "Задержка p50 ", "Latencia p50 ", "زمن الاستجابة p50 "],
+    " ms   （抓帧 → 结果回到页面）": [" ms   （Capture → result）", " ms   （撮影 → 結果）", " мс (от захвата до результата)", " ms (captura a resultado)", " مللي ثانية (التقاط إلى نتيجة)"],
+    "发送 ": ["Send ", "送信 ", "Отправка ", "Envío ", "الإرسال "],
+    " fps   已发 ": [" fps   Sent ", " fps   送信済み ", " кадр/с   Отправлено ", " fps   Enviados ", " إطار/ث   تم الإرسال "],
+    "   重复画面跳过 ": ["   Duplicates ", "   重複 ", " Повторы ", " Duplicados ", " التكرارات "],
+    "   前端跳过 ": ["   Skipped ", "   スキップ ", " Пропущено ", " Omitidos ", " المتخطى "],
+    "检测到 ": ["Detected ", "検出 ", "Обнаружено ", "Detecciones ", "تم اكتشاف "],
+    " 人（含背景里的人物照片）": [" people (including photos)", " 人（写真を含む）", " чел. (включая фото)", " personas (incluye fotos)", " شخص (بما في ذلك الصور)"],
+    "WS 缓存 ": ["WS buffer ", "WS バッファ ", "Буфер WS ", "Búfer WS ", "ذاكرة WS "],
+    " KB   帧 ": [" KB   Frame ", " KB   フレーム ", " КБ   Кадр ", " KB   Fotograma ", " كيلوبايت   إطار "],
+    "后端 收 ": ["Server received ", "受信 ", "Сервер получил ", "Recibidos ", "استلم الخادم "],
+    " fps   处理 ": [" fps   Processed ", " fps   処理 ", " кадр/с   Обработано ", " fps   Procesados ", " إطار/ث   تمت المعالجة "],
+    " fps   待处理 ": [" fps   Pending ", " fps   待機 ", " кадр/с   В очереди ", " fps   Pendientes ", " إطار/ث   قيد الانتظار "],
+    "后端 等待指标…": ["Waiting for metrics…", "統計待ち…", "Ожидание метрик…", "Esperando métricas…", "بانتظار المقاييس…"],
+    "推理 p50 ": ["Inference p50 ", "推論 p50 ", "Вывод p50 ", "Inferencia p50 ", "الاستدلال p50 "],
+    "排队 p50 ": ["Queue p50 ", "待ち時間 p50 ", "Очередь p50 ", "Cola p50 ", "قائمة الانتظار p50 "],
+    "后端丢弃 ": ["Dropped ", "破棄 ", "Отброшено ", "Descartados ", "المستبعد "],
+    "   拒绝 ": ["   Rejected ", "   拒否 ", " Отклонено ", " Rechazados ", " المرفوض "],
+    "   忽略 ": ["   Ignored ", "   無視 ", " Игнорировано ", " Ignorados ", " المتجاهل "],
+  };
+  const language = document.getElementById('language');
+  const languageKey = 'sets.language';
+  // 顺序对应 messages 中的译文，中文使用原文。
+  const languages = { zh: '简体中文', en: 'English', ja: '日本語', ru: 'Русский', es: 'Español', ar: 'العربية' };
+  const supported = Object.keys(languages);
+  const languageList = document.getElementById('languageList');
+  const choices = supported.map(code => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.lang = code;
+    button.dataset.lang = code;
+    const short = document.createElement('small');
+    short.setAttribute('aria-hidden', 'true');
+    short.textContent = code.toUpperCase();
+    button.append(short, languages[code]);
+    languageList.append(button);
+    return button;
+  });
+  let locale;
+  try { locale = localStorage.getItem(languageKey); } catch {}
+  if (!supported.includes(locale)) {
+    locale = (navigator.languages || [navigator.language])
+      .map(tag => tag.split('-')[0]).find(code => supported.includes(code)) || 'en';
+  }
+  function tr(key, ...values) {
+    if (typeof key !== 'string') return key;
+    const text = locale === 'zh' || !Object.hasOwn(messages, key) ? key : messages[key][supported.indexOf(locale) - 1];
+    if (!values.length) return text;
+    return text.replace(/\{(\d+)\}/g, (_, i) => values[i]);
+  }
+  window.SetsI18n = { tr };
+
+  // 仅在启动时收集静态文案，避免翻译用户输入、动态生成的训练记录或脚本。
+  const labels = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.parentElement.matches('script, style')) continue;
+    const key = node.data.trim();
+    if (Object.hasOwn(messages, key)) labels.push(() => { node.data = tr(key); });
+  }
+  for (const attr of ['aria-label', 'title', 'placeholder', 'value', 'content']) {
+    for (const node of document.querySelectorAll('[' + attr + ']')) {
+      const key = node.getAttribute(attr);
+      if (Object.hasOwn(messages, key)) labels.push(() => node.setAttribute(attr, tr(key)));
+    }
+  }
+  function applyLanguage() {
+    document.documentElement.lang = locale === 'zh' ? 'zh-Hans' : locale;
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+    document.getElementById('languageCode').textContent = { zh: '中', ja: '日', ar: 'ع' }[locale] || locale.toUpperCase();
+    choices.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.lang === locale)));
+    labels.forEach(update => update());
+    language.setAttribute('aria-label', tr('语言') + ' · ' + languages[locale]);
+  }
+  applyLanguage();
+  function toggleLanguages(open, restore = false) {
+    languageList.hidden = !open;
+    language.setAttribute('aria-expanded', String(open));
+    if (open) {
+      const current = choices[supported.indexOf(locale)];
+      current.focus({ preventScroll: true });
+      current.scrollIntoView({ block: 'nearest' });
+    }
+    else if (restore) language.focus({ preventScroll: true });
+  }
+  language.addEventListener('click', () => toggleLanguages(languageList.hidden));
+  languageList.addEventListener('click', event => {
+    const choice = event.target.closest('button');
+    if (!choice) return;
+    toggleLanguages(false, true);
+    if (choice.dataset.lang === locale) return;
+    hideToast();
+    locale = choice.dataset.lang;
+    try { localStorage.setItem(languageKey, locale); } catch {}
+    applyLanguage();
+    shownExercise = -1;
+    RENDER.home();
+  });
+  language.parentElement.addEventListener('keydown', event => {
+    const i = choices.indexOf(event.target);
+    const n = choices.length;
+    if (event.key === 'Escape') toggleLanguages(false, true);
+    else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      if (languageList.hidden) toggleLanguages(true);
+      else {
+        const next = { ArrowDown: (i + 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1 };
+        choices[next[event.key]].focus();
+      }
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  function dismissLanguages(event) {
+    if (!languageList.hidden && !language.parentElement.contains(event.target)) toggleLanguages(false);
+  }
+  document.addEventListener('pointerdown', dismissLanguages);
+  document.addEventListener('focusin', dismissLanguages);
+
   /* ============================================================
      1. 常量与小工具
      ============================================================ */
@@ -1121,10 +1542,10 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   const MAX_SETS = 50;    // 单个动作最多组数
   const MAX_REPS = 999;
   // 第一次打开计划编辑时的示例（与需求中的例子一致）
-  const TEMPLATE = [
-    { name: '俯卧撑', sets: 4, reps: 15 },
-    { name: '深蹲', sets: 6, reps: 20 },
-    { name: '仰卧起坐', sets: 5, reps: 20 },
+  const TEMPLATE = () => [
+    { name: tr('俯卧撑'), sets: 4, reps: 15 },
+    { name: tr('深蹲'), sets: 6, reps: 20 },
+    { name: tr('仰卧起坐'), sets: 5, reps: 20 },
   ];
   const MINI_ICON = {
     up: '<svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
@@ -1235,7 +1656,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
       try {
         // 在 storage 事件送达之前也不能把旧快照写回去。
         if (localStorage.getItem(KEY) !== this.snapshot) {
-          toast('其他页面已更新训练，请刷新后再操作', 4000);
+          toast(tr('其他页面已更新训练，请刷新后再操作'), 4000);
           return;
         }
         const next = JSON.stringify(data);
@@ -1255,7 +1676,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   let uidCounter = 0;
   const nextId = () => `${Date.now().toString(36)}${(uidCounter++).toString(36)}`;
 
-  const cleanName = (name, i) => (typeof name === 'string' ? name.trim().slice(0, 20) : '') || `动作 ${i + 1}`;
+  const cleanName = (name, i) => (typeof name === 'string' ? name.trim().slice(0, 20) : '') || tr('动作 {0}', i + 1);
   // 训练中的动作：名称必填（留空则自动命名），组数至少 1，次数留空或填 0 表示不设计数
   const hasTarget = (reps) => reps !== null && reps !== undefined && reps !== '' && Number(reps) > 0;
   const cleanExercise = (e, i) => ({
@@ -1412,7 +1833,9 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
           else if (c.pos === 0 && d === 9) { jump(c, 10); c.pos = 9; roll(c, 9); } // 0 → 9：撤销，倒着滚回来
           else { c.pos = d; roll(c, d); }
         });
-        tail.textContent = tailText ?? '';
+        if (root.id === 'homeNum' && tailText?.startsWith('/ ')) {
+          tail.replaceChildren('/ ', node('span', 'set-target', tailText.slice(2)));
+        } else tail.textContent = tailText ?? '';
         tail.hidden = tailText == null;
         tail.classList.toggle('is-unit', unit);
       },
@@ -1509,7 +1932,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   let dialogReturnFocus = null;
   let dialogClosing = false;
   const isSheet = () => !!window.matchMedia && window.matchMedia('(max-width: 520px)').matches; // 窄屏上从底部升起，宽屏上居中浮现
-  function ask({ title, body, ok, cancel = '取消' }) {
+  function ask({ title, body, ok, cancel = tr('取消') }) {
     return new Promise((resolve) => {
       dialogResolve = resolve;
       el.dlgTitle.textContent = title;
@@ -1606,7 +2029,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     playEntrance(section);
     if (name === 'train') {
       markActive(document.visibilityState === 'visible');
-      if (!storage.ok) toast('这个浏览器无法保存进度，刷新后会丢失', 4000);
+      if (!storage.ok) toast(tr('这个浏览器无法保存进度，刷新后会丢失'), 4000);
     }
     syncFullscreen();
     syncWakeLock();
@@ -1657,9 +2080,9 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
       const i = summarize(current);
       if (i.done > 0) {
         const ok = await ask({
-          title: '开始新的训练？',
-          body: `当前训练做到 ${i.done} / ${i.total} 组，开始新的训练会清除这份进度。`,
-          ok: '开始新的',
+          title: tr('开始新的训练？'),
+          body: tr('当前训练做到 {0} / {1} 组，开始新的训练会清除这份进度。', i.done, i.total),
+          ok: tr('开始新的'),
         });
         if (!ok) return;
       }
@@ -1683,7 +2106,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     if (!s) return;
     const i = summarize(s);
     if (i.done > 0) {
-      const ok = await ask({ title: '重新开始？', body: `进度会回到 0 / ${i.total} 组，动作和组数保持不变。`, ok: '重新开始' });
+      const ok = await ask({ title: tr('重新开始？'), body: tr('进度会回到 0 / {0} 组，动作和组数保持不变。', i.total), ok: tr('重新开始') });
       if (!ok) return;
     }
     resetSession();
@@ -1695,7 +2118,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     const i = summarize(s);
     // 还一组都没做时没什么可丢，不必再问
     if (i.done > 0) {
-      const ok = await ask({ title: '放弃这次训练？', body: `当前进度 ${i.done} / ${i.total} 组会被清除，无法恢复。`, ok: '放弃训练' });
+      const ok = await ask({ title: tr('放弃这次训练？'), body: tr('当前进度 {0} / {1} 组会被清除，无法恢复。', i.done, i.total), ok: tr('放弃训练') });
       if (!ok) return;
     }
     state.session = null;
@@ -1718,7 +2141,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     persist();
     haptic(all ? [20, 70, 20, 70, 50] : finishedExercise ? [15, 60, 15] : 12);
     renderTrain({ pop: true });
-    if (finishedExercise && !all) toast(`${s.ex[gi].name} 完成 · 接下来 ${s.ex[gi + 1].name}`);
+    if (finishedExercise && !all) toast(tr('{0} 完成 · 接下来 {1}', s.ex[gi].name, s.ex[gi + 1].name));
     if (all) {
       clearTimeout(doneTimer);
       doneTimer = setTimeout(() => {
@@ -1834,10 +2257,10 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
 
   function fillExerciseMeta(e) {
     el.exMeta.replaceChildren();
-    el.exMeta.append(node('span', null, '第 '), node('b', 'roll'), node('b', 'n', ` / ${e.sets}`), node('span', null, ' 组'));
+    el.exMeta.append(node('span', null, tr('第 ')), node('b', 'roll'), node('b', 'n', ` / ${e.sets}`), node('span', null, tr(' 组')));
     exSetNo = el.exMeta.children[1];
     if (e.reps !== null) {
-      el.exMeta.append(node('i', 'meta-sep'), node('span', null, '每组'), node('b', 'n', e.reps), node('span', null, ' 次'));
+      el.exMeta.append(node('i', 'meta-sep'), node('span', null, tr('每组')), node('b', 'n', e.reps), node('span', null, tr(' 次')));
     }
   }
 
@@ -1858,7 +2281,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
       setRolling(exSetNo, setNo, withMotion);
       // 没有下一个动作时保留这一行的位置，避免切换动作时整块上下跳动
       el.exNext.classList.toggle('is-blank', !next);
-      el.exNext.replaceChildren(...(next ? ['下一个', node('b', null, next.name)] : []));
+      el.exNext.replaceChildren(...(next ? [tr('下一个'), node('b', null, next.name)] : []));
     };
 
     swapToken += 1;
@@ -1887,16 +2310,16 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     const moving = !opts.instant;
     bigNum.set(pad(i.done, width), `/ ${i.total}`, { animate: moving });
     fitNum(bigNum.el);
-    bigNum.el.setAttribute('aria-label', `已完成 ${i.done} 组，共 ${i.total} 组，剩余 ${i.left} 组`);
+    bigNum.el.setAttribute('aria-label', tr('已完成 {0} 组，共 {1} 组，剩余 {2} 组', i.done, i.total, i.left));
     setRolling(el.capDone, i.done, moving);
     setRolling(el.capLeft, i.left, moving);
     if (opts.rebuild) buildTicks();
     updateTicks(i, { ...opts, instant: !moving });
     renderExercise(i, opts);
-    el.tapLabel.textContent = i.left === 1 ? '完成最后一组' : '完成一组';
+    el.tapLabel.textContent = i.left === 1 ? tr('完成最后一组') : tr('完成一组');
     el.undoBtn.disabled = i.done === 0;
-    const current = s.mode === 'plan' && !i.complete ? `当前动作 ${s.ex[i.cur].name}。` : '';
-    el.live.textContent = `已完成 ${i.done} 组，剩余 ${i.left} 组。${current}`;
+    const current = s.mode === 'plan' && !i.complete ? tr('当前动作 {0}。', s.ex[i.cur].name) : '';
+    el.live.textContent = tr('已完成 {0} 组，剩余 {1} 组。{2}', i.done, i.left, current);
     // 标签页标题带上进度，电脑上切到别的标签也能瞥一眼
     document.title = `${pad(i.done, width)} / ${i.total} · SETS`;
   }
@@ -1904,7 +2327,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   let mirrorListener = null;  // mirror.js 订阅的「主页的训练进度有变化」
   // 健身镜界面由 mirror.js 自己管理，这里只管标题；训练进度变了（别的标签页改了计划、撤销了一组）就告诉它
   RENDER.mirror = () => {
-    document.title = 'AI 健身镜 · SETS';
+    document.title = tr('AI 健身镜 · SETS');
     if (mirrorListener) mirrorListener();
   };
 
@@ -1915,11 +2338,11 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     const s = state.session;
     if (!s || !summarize(s).complete) { showView(s ? 'train' : 'home'); return; }
     const i = summarize(s);
-    document.title = `完成 ${i.done} / ${i.total} · SETS`;
+    document.title = tr('完成 {0} / {1} · SETS', i.done, i.total);
     doneNum.set(String(i.done), `/ ${i.total}`, { animate: false });
     fitNum(doneNum.el);
-    doneNum.el.setAttribute('aria-label', `全部完成，${i.done} / ${i.total} 组`);
-    el.doneMeta.textContent = `用时 ${formatDuration(s.elapsed)}`;
+    doneNum.el.setAttribute('aria-label', tr('全部完成，{0} / {1} 组', i.done, i.total));
+    el.doneMeta.textContent = tr('用时 {0}', formatDuration(s.elapsed));
     const showList = s.mode === 'plan' && s.ex.length > 1;
     el.doneList.hidden = !showList;
     el.doneList.replaceChildren();
@@ -1933,7 +2356,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
       const li = node('li');
       li.dataset.in = 'rise';
       li.dataset.delay = String(300 + Math.min(k, 6) * 40);
-      li.append(node('span', null, e.name), node('i', null, `${e.sets} 组 × ${e.reps === null ? '—' : e.reps} 次`));
+      li.append(node('span', null, e.name), node('i', null, tr('{0} 组 × {1} 次', e.sets, e.reps ?? '—')));
       return li;
     }));
   };
@@ -1941,8 +2364,11 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   /* ============================================================
      12. 渲染：训练准备
      ============================================================ */
+  // 将混排的动作名和「组数 × 次数」隔开，避免双向排版反转两个数。
+  const isolateName = name => `\u2068${name}\u2069`;
+  const planSummary = e => `${isolateName(e.name)} \u2066${e.sets}×${e.reps ?? '—'}\u2069`;
   RENDER.home = () => {
-    document.title = 'SETS · 训练计数器';
+    document.title = tr('SETS · 训练计数器');
     const s = state.session;
     const i = s ? summarize(s) : null;
     const active = i && !i.complete ? i : null;
@@ -1950,45 +2376,45 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     const planTotal = plan.reduce((sum, e) => sum + e.sets, 0);
 
     if (active) {
-      el.homeTagline.textContent = '训练进行中';
+      el.homeTagline.textContent = tr('训练进行中');
       homeNum.set(String(active.done), `/ ${active.total}`, { animate: false });
-      const cap = [`已完成 ${active.done} 组，剩余 ${active.left} 组`];
-      if (s.mode === 'plan') cap.push(` · 当前 ${s.ex[active.cur].name}`);
+      const cap = [tr('已完成 {0} 组，剩余 {1} 组', active.done, active.left)];
+      if (s.mode === 'plan') cap.push(tr(' · 当前 {0}', s.ex[active.cur].name));
       el.homeCap.textContent = cap.join('');
-      el.homePrimaryText.textContent = '继续训练';
+      el.homePrimaryText.textContent = tr('继续训练');
       el.homeLinks.hidden = false;
     } else {
       // 设了自定义计划就按计划走；没有计划才是默认训练（可以在大数字上改）
-      el.homeTagline.textContent = plan.length ? '自定义计划' : '默认训练';
+      el.homeTagline.textContent = plan.length ? tr('自定义计划') : tr('默认训练');
       homeNum.set('0', `/ ${plan.length ? planTotal : state.defaults.sets}`, { animate: false });
       el.homeCap.textContent = plan.length
-        ? plan.map((e) => `${e.name} ${e.sets} 组 × ${e.reps === null ? '—' : e.reps} 个`).join(' · ')
-        : state.defaults.reps ? `每组 ${state.defaults.reps} 个 · 做完一组，点一下。` : '做完一组，点一下。';
-      el.homePrimaryText.textContent = '开始训练';
+        ? plan.map((e) => tr('{0} {1} 组 × {2} 个', isolateName(e.name), e.sets, e.reps ?? '—')).join(' · ')
+        : state.defaults.reps ? tr('每组 {0} 个 · 做完一组，点一下。', state.defaults.reps) : tr('做完一组，点一下。');
+      el.homePrimaryText.textContent = tr('开始训练');
       el.homeLinks.hidden = true;
     }
     const usePlan = !active && plan.length > 0;  // 没有进行中的训练、并且设了自定义计划：「开始训练」就是按计划来
     closeHomeEdit();
     homeNum.el.classList.toggle('is-editable', !active && !usePlan);
-    homeNum.el.title = active || usePlan ? '' : '双击左边的数字：设置每组几个；点「/ ' + state.defaults.sets + '」：改总组数';
-    homeNum.el.setAttribute('aria-label', active ? `训练进行中，已完成 ${active.done} 组，共 ${active.total} 组`
-      : usePlan ? `自定义计划，共 ${planTotal} 组` : `默认训练，已完成 0 组，共 ${state.defaults.sets} 组`);
+    homeNum.el.title = active || usePlan ? '' : tr('双击左侧设置次数，点击右侧设置组数');
+    homeNum.el.setAttribute('aria-label', active ? tr('训练进行中，已完成 {0} 组，共 {1} 组', active.done, active.total)
+      : usePlan ? tr('自定义计划，共 {0} 组', planTotal) : tr('默认训练，已完成 0 组，共 {0} 组', state.defaults.sets));
     fitNum(homeNum.el);
     el.homeAlt.hidden = !active;
     el.defaultSub.textContent = state.defaults.reps
-      ? `${state.defaults.sets} 组 · 每组 ${state.defaults.reps} 个`
-      : `${state.defaults.sets} 组 · 不设计划，只数组数`;
+      ? tr('{0} 组 · 每组 {1} 个', state.defaults.sets, state.defaults.reps)
+      : tr('{0} 组 · 不设计划，只数组数', state.defaults.sets);
 
     el.planSub.replaceChildren();
     if (plan.length) {
-      el.planSub.append(plan.map((e) => `${e.name} ${e.sets}×${e.reps === null ? '—' : e.reps}`).join(' · ') + ' · ');
-      el.planSub.append(node('b', null, `共 ${planTotal} 组`));
+      el.planSub.append(plan.map(planSummary).join(' · ') + ' · ');
+      el.planSub.append(node('b', null, tr('共 {0} 组', planTotal)));
       el.planEdit.hidden = false;
-      el.planAction.textContent = '开始';
+      el.planAction.textContent = tr('开始');
     } else {
-      el.planSub.textContent = '设置每个动作的组数和次数';
+      el.planSub.textContent = tr('设置每个动作的组数和次数');
       el.planEdit.hidden = true;
-      el.planAction.textContent = '创建';
+      el.planAction.textContent = tr('创建');
     }
   };
 
@@ -2001,25 +2427,22 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   let homeEditKind = '';  // 'sets' | 'reps'；空 = 没在编辑
   const homeZero = () => homeNum.cols.firstElementChild;  // 左边那个「已完成组数」的数字位
 
-  // 左边的数字偏一下头，像人在打量你；deg 为 0 时回到正位
-  function tiltZero(deg) {
-    const col = homeZero();
-    if (!col) return;
-    if (deg === 0) col.style.transform = '';
-    animate(col, deg === 0 ? { rotate: 0 } : { rotate: [0, deg * 1.4, deg] }, tween(deg === 0 ? 0.45 : 0.5, EASE.out));
-    if (deg === 0) setTimeout(() => { if (!homeEditKind && col) col.style.transform = ''; }, 600);  // 引擎会把终点留在行内样式里，回头再清掉
+  // 用独立的 rotate 属性，避免与滚动和确认时的缩放互相覆盖。
+  function tiltTarget(kind) {
+    if (kind) homeNum.el.dataset.editing = kind;
+    else delete homeNum.el.dataset.editing;
   }
 
   function openHomeEdit(kind) {
     const d = state.defaults;
     homeEditKind = kind;
-    el.homeEditLabel.textContent = kind === 'sets' ? '共几组' : '每组几个';
+    el.homeEditLabel.textContent = kind === 'sets' ? tr('共几组') : tr('每组几个');
     el.homeEditInput.max = String(kind === 'sets' ? MAX_SETS : MAX_REPS);
-    el.homeEditInput.placeholder = kind === 'sets' ? String(d.sets) : '不限';
+    el.homeEditInput.placeholder = kind === 'sets' ? String(d.sets) : tr('不限');
     el.homeEditInput.value = kind === 'sets' ? String(d.sets) : d.reps == null ? '' : String(d.reps);
     el.homeEditClear.hidden = kind !== 'reps' || d.reps == null;
     el.homeEdit.hidden = false;
-    if (kind === 'reps') tiltZero(-12);
+    tiltTarget(kind);
     el.homeEditInput.focus();
     el.homeEditInput.select();
   }
@@ -2029,11 +2452,13 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     homeEditKind = '';
     el.homeEdit.hidden = true;
     el.homeEditInput.value = '';
-    tiltZero(0);
+    tiltTarget('');
   }
 
-  // 填的数字飞进左边的 0 里：缩小、变淡；落进去时 0 轻轻亮一下
-  function mergeIntoZero(text, from, to) {
+  // 编辑框收起后再量落点，组数位数变化时也能对准新数字。
+  function mergeIntoTarget(text, from, target) {
+    if (!target || !motionOn()) return;
+    const to = target.getBoundingClientRect();
     const ghost = node('span', 'hero-merge');
     ghost.append(node('span', null, text));
     Object.assign(ghost.style, { left: `${from.left + from.width / 2}px`, top: `${from.top + from.height / 2}px` });
@@ -2046,9 +2471,10 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     if (!moving) { ghost.remove(); return; }  // 不做动画：直接落定
     after(moving, 900, () => ghost.remove());
     setTimeout(() => {
-      const col = homeZero();
-      animate(col, { scale: [1, 1.07, 1], color: ['#bdf34b', '#f5f5f7'] }, tween(0.6, EASE.out));
-      setTimeout(() => { if (col) col.style.color = ''; }, 900);
+      if (!target.isConnected) return;
+      const color = getComputedStyle(target).color;
+      animate(target, { scale: [1, 1.07, 1], color: ['#bdf34b', color] }, tween(0.6, EASE.out));
+      setTimeout(() => { target.style.color = ''; }, 900);
     }, 450);
   }
 
@@ -2056,25 +2482,19 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     const kind = homeEditKind;
     if (!kind) return;
     const raw = el.homeEditInput.value.trim();
-    if (kind === 'sets') {
-      state.defaults.sets = clampInt(Number(raw), 1, MAX_SETS, state.defaults.sets);
-      closeHomeEdit();
-      persist();
-      haptic(8);
-      RENDER.home();
-      return;
-    }
-    // 每组几个：空着就是不设计数
-    const reps = hasTarget(raw) ? clampInt(raw, 1, MAX_REPS, null) : null;
     const from = el.homeEditInput.getBoundingClientRect();
-    const zero = homeZero();
-    const to = zero ? zero.getBoundingClientRect() : null;
+    const value = kind === 'sets'
+      ? clampInt(Number(raw), 1, MAX_SETS, state.defaults.sets)
+      : hasTarget(raw) ? clampInt(raw, 1, MAX_REPS, null) : null;
     closeHomeEdit();
-    state.defaults.reps = reps;
+    state.defaults[kind] = value;
     persist();
-    haptic(reps == null ? 8 : 12);
+    haptic(kind === 'reps' && value != null ? 12 : 8);
     RENDER.home();
-    if (reps != null && to) mergeIntoZero(String(reps), from, to);
+    if (value != null) {
+      const target = kind === 'sets' ? homeNum.el.querySelector('.set-target') : homeZero();
+      mergeIntoTarget(String(value), from, target);
+    }
   }
 
   /* ============================================================
@@ -2084,11 +2504,11 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
 
   // 三个小按钮的无障碍标签带上动作名，改名后同步更新
   function labelButtons(li, name) {
-    const what = name.trim() || '这个动作';
+    const what = name.trim() || tr('这个动作');
     const set = (act, verb) => li.querySelector(`[data-act="${act}"]`).setAttribute('aria-label', `${verb}${what}`);
-    set('up', '上移');
-    set('down', '下移');
-    set('del', '删除');
+    set('up', tr('上移'));
+    set('down', tr('下移'));
+    set('del', tr('删除'));
   }
 
   function buildRow(row, index, count, entering) {
@@ -2100,9 +2520,9 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     }
 
     const name = node('input', 'input ex-name-input');
-    Object.assign(name, { type: 'text', maxLength: 20, placeholder: '动作名称', value: row.name, enterKeyHint: 'done' });
+    Object.assign(name, { type: 'text', maxLength: 20, placeholder: tr('动作名称'), value: row.name, enterKeyHint: 'done' });
     name.setAttribute('list', 'ex-suggestions');
-    name.setAttribute('aria-label', `动作 ${index + 1} 名称`);
+    name.setAttribute('aria-label', tr('动作 {0} 名称', index + 1));
 
     const mini = (act, icon, disabled) => {
       const b = node('button', 'mini');
@@ -2125,15 +2545,15 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
       const wrap = node('label', 'field');
       const input = node('input', cls);
       Object.assign(input, { type: 'number', inputMode: 'numeric', min: String(min), max: String(max), placeholder, value });
-      input.setAttribute('aria-label', unit === '组' ? '组数' : '每组次数');
+      input.setAttribute('aria-label', cls === 'ex-sets' ? tr('组数') : tr('每组次数'));
       wrap.append(input, node('span', null, unit));
       return wrap;
     };
     const line2 = node('div', 'ex-line2');
     line2.append(
-      field('ex-sets', row.sets, 1, MAX_SETS, '', '组'),
+      field('ex-sets', row.sets, 1, MAX_SETS, '', tr('组')),
       node('span', 'times', '×'),
-      field('ex-reps', row.reps, 1, MAX_REPS, '不限', '次 / 组'),
+      field('ex-reps', row.reps, 1, MAX_REPS, tr('不限'), tr('次 / 组')),
     );
 
     li.append(line1, line2);
@@ -2146,17 +2566,18 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     const total = plan.reduce((sum, e) => sum + e.sets, 0);
     el.planSum.replaceChildren();
     if (plan.length) {
-      el.planSum.append(`${plan.length} 个动作 · `);
-      el.planSum.append(node('b', null, `共 ${total} 组`));
+      el.planSum.append(tr('{0} 个动作 · ', plan.length));
+      el.planSum.append(node('b', null, tr('共 {0} 组', total)));
     } else {
-      el.planSum.textContent = '还没有动作，先添加一个';
+      el.planSum.textContent = tr('还没有动作，先添加一个');
     }
     el.planStart.disabled = !plan.length;
   }
 
   RENDER.plan = (opts = {}) => {
+    document.title = tr('自定义计划') + ' · SETS';
     if (!Array.isArray(state.plan)) {
-      state.plan = TEMPLATE.map((t) => ({ id: nextId(), ...t }));
+      state.plan = TEMPLATE().map((t) => ({ id: nextId(), ...t }));
     }
     el.exList.replaceChildren(...state.plan.map((row, index) => buildRow(row, index, state.plan.length, !!opts.enter)));
     renderPlanFoot();
@@ -2361,7 +2782,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
         if (fullscreen.element()) await fullscreen.exit();
         else await fullscreen.request();
       } catch (err) {
-        toast('这个浏览器不允许进入全屏');
+        toast(tr('这个浏览器不允许进入全屏'));
       }
       syncFullscreen();
     });

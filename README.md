@@ -4,7 +4,7 @@ SETS 是一个纯本地运行的极简训练计数网页：主页定好「几组
 
 摄像头画面只在这台电脑上处理：后端不保存图像，训练记录只存在浏览器里，整条链路不联网。
 
-[版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.0.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
+[前端 1.1 更新说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/frontend-v1.1.0) · [v2.0.0 版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.0.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
 
 https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 

@@ -17,6 +17,7 @@
 (() => {
   'use strict';
 
+  const tr = window.SetsI18n?.tr || ((key, ...values) => key?.replace(/\{(\d+)\}/g, (_, i) => values[i]));
   const PROTOCOL_VERSION = 1;
   const SEND_INTERVAL_MS = 1000 / 15;          // 计数时每 66 毫秒最多发一帧（初始参数，按实测调整）
   const PROBE_INTERVAL_MS = 1000 / 2;          // 还没开始训练时每 500 毫秒发一帧
@@ -156,7 +157,7 @@
     return /^https?:$/.test(location.protocol) ? location.origin : DEFAULT_ORIGIN;
   }
   const socketUrl = () => backendOrigin().replace(/^http/, 'ws') + '/ws';
-  const exerciseName = (name) => EXERCISE_NAMES[name] || name || '';
+  const exerciseName = (name) => tr(EXERCISE_NAMES[name]) || name || '';
   const percentile = (values, q) => {
     if (!values.length) return null;
     const sorted = [...values].sort((a, b) => a - b);
@@ -169,21 +170,21 @@
 
   function describeError(err) {
     switch (err && err.code) {
-      case 'offline': return '本地 AI 服务没有启动。请先双击 run_local.bat，等浏览器自动打开后再试。';
-      case 'model_error': return '本地 AI 模型加载失败：' + err.detail;
-      case 'model_timeout': return '本地 AI 服务一直没有准备好，请看 run_local.bat 的窗口里有没有报错。';
-      case 'unsupported': return '这个浏览器不支持调用摄像头，请用新版 Chrome 或 Edge。';
-      case 'insecure': return '浏览器不允许在这个页面使用摄像头，请用 http://127.0.0.1:8765/ 打开网页。';
-      case 'camera_denied': return '摄像头权限被拒绝了。请在浏览器地址栏的权限设置里允许摄像头，再重新打开健身镜。';
-      case 'camera_missing': return '没有找到摄像头。';
-      case 'camera_busy': return '摄像头打不开，可能正被其他程序占用（比如会议软件）。关掉占用摄像头的程序再试。';
-      case 'camera_timeout': return '摄像头画面一直没出来，请重新打开健身镜。';
-      case 'camera_lost': return '摄像头断开了，请检查连接后重新打开健身镜。';
-      case 'socket_failed': return '连不上本地识别服务，请确认 run_local.bat 的窗口还开着。';
-      case 'session_exists': return '健身镜已经在另一个页面打开了，请先关闭那边的健身镜。';
-      case 'model_not_ready': return '本地 AI 模型还没准备好，请稍等几秒再打开健身镜。';
-      case 'command_failed': return '本地识别服务没有响应，请看 run_local.bat 的窗口。';
-      default: return '打开健身镜失败' + (err && err.name ? '（' + err.name + '）' : '') + '。';
+      case 'offline': return tr('本地 AI 服务没有启动。请先双击 启动本地服务.bat，等浏览器自动打开后再试。');
+      case 'model_error': return tr('本地 AI 模型加载失败：') + err.detail;
+      case 'model_timeout': return tr('本地 AI 服务一直没有准备好，请看 启动本地服务.bat 的窗口里有没有报错。');
+      case 'unsupported': return tr('这个浏览器不支持调用摄像头，请用新版 Chrome 或 Edge。');
+      case 'insecure': return tr('浏览器不允许在这个页面使用摄像头，请用 http://127.0.0.1:8765/ 打开网页。');
+      case 'camera_denied': return tr('摄像头权限被拒绝了。请在浏览器地址栏的权限设置里允许摄像头，再重新打开健身镜。');
+      case 'camera_missing': return tr('没有找到摄像头。');
+      case 'camera_busy': return tr('摄像头打不开，可能正被其他程序占用（比如会议软件）。关掉占用摄像头的程序再试。');
+      case 'camera_timeout': return tr('摄像头画面一直没出来，请重新打开健身镜。');
+      case 'camera_lost': return tr('摄像头断开了，请检查连接后重新打开健身镜。');
+      case 'socket_failed': return tr('连不上本地识别服务，请确认 启动本地服务.bat 的窗口还开着。');
+      case 'session_exists': return tr('健身镜已经在另一个页面打开了，请先关闭那边的健身镜。');
+      case 'model_not_ready': return tr('本地 AI 模型还没准备好，请稍等几秒再打开健身镜。');
+      case 'command_failed': return tr('本地识别服务没有响应，请看 启动本地服务.bat 的窗口。');
+      default: return tr('打开健身镜失败') + (err && err.name ? '（' + err.name + '）' : '') + '。';
     }
   }
 
@@ -209,16 +210,16 @@
       || set.phase === 'finished';  // 整套训练做完、正在放完成动画：按钮先锁住
     const closing = set.phase === 'closing';  // 一组刚做完，收尾动画还在放：放完才能点
     el.end.hidden = !(training || paused);
-    const endLabel = set.plan && set.target == null ? '完成本组' : '结束训练';  // 没有目标次数：这一组做没做完由用户说了算
+    const endLabel = set.plan && set.target == null ? tr('完成本组') : tr('结束训练');  // 没有目标次数：这一组做没做完由用户说了算
     if (el.end.textContent !== endLabel) el.end.textContent = endLabel;
     el.exercises.forEach((button) => {
       button.setAttribute('aria-checked', button.dataset.exercise === exercise ? 'true' : 'false');
       button.disabled = locked || training || paused || closing;
     });
     el.primary.disabled = locked || closing || (ready && !disconnected && !exercise);
-    el.primary.textContent = training ? '暂停' : paused ? '继续'
-      : ready && disconnected ? '重新连接'
-      : set.phase === 'finished' ? '已完成' : '开始自动计数';
+    el.primary.textContent = training ? tr('暂停') : paused ? tr('继续')
+      : ready && disconnected ? tr('重新连接')
+      : set.phase === 'finished' ? tr('已完成') : tr('开始自动计数');
     el.close.disabled = state === STATE.STOPPING;
   }
 
@@ -234,18 +235,18 @@
     FRAME_SKEWED: '请站正、正对摄像头',
   };
   const REJECT_HINTS = [
-    [/^LEFT_.*NOT_STARTED|^LEFT_ARM_INCOMPLETE/, () => '左臂没有跟上，这次不算'],
-    [/^RIGHT_.*NOT_STARTED|^RIGHT_ARM_INCOMPLETE/, () => '右臂没有跟上，这次不算'],
-    [/_ABORTED_BEFORE_TOP$/, (code) => (code[0] === 'L' ? '左臂' : '右臂') + '没有到位，这次不算'],
-    [/_TOO_FAST$/, () => '动作太快，这次不算'],
-    [/_TOO_SLOW$/, () => '动作太慢或中途停住，这次不算'],
-    [/_KEYPOINT_LOST$/, () => '手臂没识别到，这次不算'],
-    [/SYNC_EXCEEDED$/, () => '两臂不同步，这次不算'],
+    [/^LEFT_.*NOT_STARTED|^LEFT_ARM_INCOMPLETE/, () => tr('左臂没有跟上，这次不算')],
+    [/^RIGHT_.*NOT_STARTED|^RIGHT_ARM_INCOMPLETE/, () => tr('右臂没有跟上，这次不算')],
+    [/_ABORTED_BEFORE_TOP$/, (code) => (code[0] === 'L' ? tr('左臂') : tr('右臂')) + tr('没有到位，这次不算')],
+    [/_TOO_FAST$/, () => tr('动作太快，这次不算')],
+    [/_TOO_SLOW$/, () => tr('动作太慢或中途停住，这次不算')],
+    [/_KEYPOINT_LOST$/, () => tr('手臂没识别到，这次不算')],
+    [/SYNC_EXCEEDED$/, () => tr('两臂不同步，这次不算')],
   ];
 
   function trainingHint() {
     const pose = latestPose;
-    if (!pose || !pose.exercise) return '正在识别…';
+    if (!pose || !pose.exercise) return tr('正在识别…');
     const now = performance.now();
     const info = pose.exercise;
     if (info.reason && info.reason !== 'COUNTED') {
@@ -259,13 +260,13 @@
     } else {
       tipSource = '';  // 这一回结束了：同一个失误下次再出现，要重新提示
     }
-    if (!pose.valid_pose) return '识别不到完整人体：' + (POSE_HINTS[pose.reason] || '请调整站位');
+    if (!pose.valid_pose) return tr('识别不到完整人体：') + (tr(POSE_HINTS[pose.reason]) || tr('请调整站位'));
     const rising = exercise === 'shoulder_press' ? 'PRESSING' : 'LIFTING';
     const states = [info.left_state, info.right_state];
-    if (states.includes('TOP')) return exercise === 'shoulder_press' ? '已推到顶点，慢慢放回耳边' : '已抬到位，慢慢放下';
-    if (states.includes('LOWERING')) return '正在放下…';
-    if (states.includes(rising)) return exercise === 'shoulder_press' ? '正在上推…' : '正在抬起…';
-    return START_HINTS[exercise] || '请从起始姿势开始';
+    if (states.includes('TOP')) return exercise === 'shoulder_press' ? tr('已推到顶点，慢慢放回耳边') : tr('已抬到位，慢慢放下');
+    if (states.includes('LOWERING')) return tr('正在放下…');
+    if (states.includes(rising)) return exercise === 'shoulder_press' ? tr('正在上推…') : tr('正在抬起…');
+    return tr(START_HINTS[exercise]) || tr('请从起始姿势开始');
   }
   let tipSource = '';
 
@@ -273,9 +274,9 @@
     const pose = latestPose;
     if (disconnected) return null;                       // 断线提示由断线处理那边负责，不覆盖
     if (ended && el.status.dataset.sticky === '1') return null;  // 训练结束后的成绩提示保留到下一次动作
-    if (!pose) return exercise ? '正在检查站位…' : '请选择动作';
-    if (!pose.valid_pose) return POSE_HINTS[pose.reason] || '请调整站位';
-    return exercise ? '已就位，可以开始训练' : '已就位。请选择动作';
+    if (!pose) return exercise ? tr('正在检查站位…') : tr('请选择动作');
+    if (!pose.valid_pose) return tr(POSE_HINTS[pose.reason]) || tr('请调整站位');
+    return exercise ? tr('已就位，可以开始训练') : tr('已就位。请选择动作');
   }
 
   // 一组做完、这一轮已经结束（要换动作，或者整套做完）：这时没有在发帧，提示只说下一步。
@@ -287,7 +288,7 @@
   }
 
   function renderStatus() {
-    if (state === STATE.PAUSED) { setStatus('已暂停。点「继续」后从起始姿势重新开始。'); return; }
+    if (state === STATE.PAUSED) { setStatus(tr('已暂停。点「继续」后从起始姿势重新开始。')); return; }
     if (state === STATE.TRAINING) { setStatus(trainingHint()); return; }
     if (state === STATE.MIRROR_READY) { const hint = set.phase === 'idle' ? readyHint() : closingHint(); if (hint !== null) setStatus(hint); }
   }
@@ -355,7 +356,7 @@
     teardownSocket();  // 摄像头没了，这条识别连接没有意义了：关掉，重新连接时会建一条新的
     setState(STATE.MIRROR_READY);
     disconnected = true;  // 摄像头没了：主按钮变成「重新连接」，点它会重新走一遍打开流程
-    setStatus('摄像头断开了，请检查连接后点「重新连接」。');
+    setStatus(tr('摄像头断开了，请检查连接后点「重新连接」。'));
     syncButtons();
   }
 
@@ -486,7 +487,7 @@
   function onServerError(message) {
     perf.serverErrors += 1;
     if (message.code === 'internal_error' && !message.fatal) {
-      toast('识别出错，已恢复：' + (message.detail || ''), 4000);  // 后端放弃了这一下动作，让用户知道这一下为什么没算
+      toast(tr('识别出错，已恢复：') + (tr(message.detail) || ''), 4000);  // 后端放弃了这一下动作，让用户知道这一下为什么没算
     }
     if (message.fatal) {                                  // 后端明确说这次会话不能再用
       stopSending();
@@ -495,7 +496,7 @@
       teardownSocket();
       disconnected = true;
       setState(STATE.MIRROR_READY);
-      setStatus(message.message || '后端出错，连接已断开。');
+      setStatus(tr(message.message) || tr('后端出错，连接已断开。'));
       syncButtons();
     }
   }
@@ -518,8 +519,8 @@
     disconnected = true;
     setState(STATE.MIRROR_READY);
     setStatus(wasTraining
-      ? '后端连接断开，训练已中断。本组已计数 ' + set.reps + ' 次。'
-      : '后端连接断开。');
+      ? tr('后端连接断开，训练已中断。本组已计数 {0} 次。', set.reps)
+      : tr('后端连接断开。'));
     syncButtons();
   }
 
@@ -529,7 +530,7 @@
     if (state !== STATE.TRAINING || sendMode !== 'full') return;
     const silent = performance.now() - lastPoseAt;
     if (silent >= POSE_DEAD_MS) { teardownSocket(); enterDisconnected(); return; }
-    if (silent >= POSE_WARN_MS) setStatus('后端好像没有响应，再等一会儿…');
+    if (silent >= POSE_WARN_MS) setStatus(tr('后端好像没有响应，再等一会儿…'));
   }
 
   // 摄像头帧率低时光线通常不够：曝光被拉长，画面和骨架一起卡，动作快了还会漏计。每次打开健身镜只提醒一次
@@ -540,7 +541,7 @@
     const fps = perf.cameraStamps.filter((t) => t > now - 2000).length / 2;
     if (fps > 0 && fps < SLOW_CAMERA_FPS) {
       slowCameraWarned = true;
-      toast('摄像头只有约 ' + Math.round(fps) + ' 帧/秒，画面和骨架会卡。光线不足时摄像头会自动降低帧率，建议开灯或加一盏朝向你的灯。', 7000);
+      toast(tr('摄像头只有约 {0} 帧/秒，请增加正面照明以减少卡顿。', Math.round(fps)), 7000);
     }
   }
 
@@ -667,9 +668,9 @@
   }
 
   function labelCounter() {
-    const target = set.target == null ? '不限' : set.target + ' 次';
-    const sets = set.setsTotal == null ? '没有组数目标' : '共 ' + set.setsTotal + ' 组';
-    el.count.setAttribute('aria-label', '本组 ' + set.reps + ' 次，目标 ' + target + '；已完成 ' + set.setsDone + ' 组，' + sets);
+    const target = set.target == null ? tr('不限') : set.target + tr(' 次');
+    const sets = set.setsTotal == null ? tr('没有组数目标') : tr('共 {0} 组', set.setsTotal);
+    el.count.setAttribute('aria-label', tr('本组 {0} 次，目标 {1}；已完成 {2} 组，{3}', set.reps, target, set.setsDone, sets));
   }
 
   // 把训练进度画到计数器上。飞行途中不改内容（宽度一变落点就不准），先记下，落位后再更新
@@ -695,7 +696,7 @@
       teardownSocket();
       enterDisconnected();
       exercise = null;
-      setStatus('其他页面已更改训练，请重新连接并选择动作。');
+      setStatus(tr('其他页面已更改训练，请重新连接并选择动作。'));
       syncButtons();
     }
     readWorkout();
@@ -912,7 +913,7 @@
         teardownSocket();
         disconnected = true;
         set.phase = 'closing';
-        toast('本组已记录，识别服务未确认结束。', 4000);
+        toast(tr('本组已记录，识别服务未确认结束。'), 4000);
       }
       if (set.token !== token || state === STATE.IDLE || state === STATE.STOPPING) return;
       ended = true;
@@ -920,7 +921,7 @@
     const next = set.plan;
     const finished = !!next && next.complete;                  // 整套训练都做完了
     const moved = !finished && !!next && next.at !== plan.at;  // 这个动作做完了，主页换到了下一个动作
-    const named = plan.name ? '「' + plan.name + '」' : '这个动作';
+    const named = plan.name ? '「' + plan.name + '」' : tr('这个动作');
     if (!last && (finished || moved)) {  // 主页认为这一轮该结束了（和预判的不一样）：补上，别让识别带着旧动作接着跑
       stopSending();
       stopPose();
@@ -928,8 +929,8 @@
       sendCommand('end_training').catch(() => {});
     }
     if (finished) set.phase = 'finished';  // 完成动画期间不能再开始新的一组
-    set.closingText = finished ? '这套训练全部完成。'
-      : moved ? named + '全部完成，接下来是「' + next.name + '」。选好动作后点「开始自动计数」。' : '';
+    set.closingText = finished ? tr('这套训练全部完成。')
+      : moved ? tr('{0}全部完成，接下来是「{1}」。选好动作后点「开始自动计数」。', named, next.name) : '';
     if (moved) exercise = null;  // 自定义名称不一定对应识别器，必须重新选择
     if (finished || moved) {
       setState(STATE.MIRROR_READY);
@@ -1058,15 +1059,15 @@
     const m = latestMetrics;
     const ms = (value) => (value == null ? '--' : value);
     el.debug.textContent = [
-      '摄像头 ' + perSecond(perf.cameraStamps) + ' fps   编码 ' + (perf.encoded ? (perf.encodeMs / perf.encoded).toFixed(1) : '--') + ' ms',
-      '延迟 p50 ' + ms(percentile(perf.latencies, 0.5)) + ' ms   p95 ' + ms(percentile(perf.latencies, 0.95)) + ' ms   （抓帧 → 结果回到页面）',
-      '发送 ' + perSecond(perf.sentTimes) + ' fps   已发 ' + perf.encoded + '   重复画面跳过 ' + perf.repeats + '   前端跳过 ' + perf.skipped,
-      '检测到 ' + (latestPose && latestPose.persons != null ? latestPose.persons : '--') + ' 人（含背景里的人物照片）',
-      'WS 缓存 ' + (ws ? Math.round(ws.bufferedAmount / 1024) : 0) + ' KB   帧 ' + frameId,
-      m ? '后端 收 ' + m.received_fps + ' fps   处理 ' + m.processed_fps + ' fps   待处理 ' + m.pending_frames : '后端 等待指标…',
-      m ? '推理 p50 ' + ms(m.infer_ms.p50) + ' ms   p95 ' + ms(m.infer_ms.p95) + ' ms' : '',
-      m ? '排队 p50 ' + ms(m.queue_wait_ms.p50) + ' ms   p95 ' + ms(m.queue_wait_ms.p95) + ' ms' : '',
-      m ? '后端丢弃 ' + m.dropped_frames + '   拒绝 ' + m.rejected_frames + '   忽略 ' + m.ignored_frames : '',
+      tr('摄像头 ') + perSecond(perf.cameraStamps) + tr(' fps   编码 ') + (perf.encoded ? (perf.encodeMs / perf.encoded).toFixed(1) : '--') + ' ms',
+      tr('延迟 p50 ') + ms(percentile(perf.latencies, 0.5)) + ' ms   p95 ' + ms(percentile(perf.latencies, 0.95)) + tr(' ms   （抓帧 → 结果回到页面）'),
+      tr('发送 ') + perSecond(perf.sentTimes) + tr(' fps   已发 ') + perf.encoded + tr('   重复画面跳过 ') + perf.repeats + tr('   前端跳过 ') + perf.skipped,
+      tr('检测到 ') + (latestPose && latestPose.persons != null ? latestPose.persons : '--') + tr(' 人（含背景里的人物照片）'),
+      tr('WS 缓存 ') + (ws ? Math.round(ws.bufferedAmount / 1024) : 0) + tr(' KB   帧 ') + frameId,
+      m ? tr('后端 收 ') + m.received_fps + tr(' fps   处理 ') + m.processed_fps + tr(' fps   待处理 ') + m.pending_frames : tr('后端 等待指标…'),
+      m ? tr('推理 p50 ') + ms(m.infer_ms.p50) + ' ms   p95 ' + ms(m.infer_ms.p95) + ' ms' : '',
+      m ? tr('排队 p50 ') + ms(m.queue_wait_ms.p50) + ' ms   p95 ' + ms(m.queue_wait_ms.p95) + ' ms' : '',
+      m ? tr('后端丢弃 ') + m.dropped_frames + tr('   拒绝 ') + m.rejected_frames + tr('   忽略 ') + m.ignored_frames : '',
     ].filter(Boolean).join('\n');
   }
 
@@ -1092,7 +1093,7 @@
     const deadline = performance.now() + 90000;
     while (!health.ready && !health.error && performance.now() < deadline) {  // 模型还在加载或预热：如实显示，等它
       if (stale(generation)) return null;  // 等待期间健身镜被关闭
-      setStatus(health.state === 'MODEL_WARMING_UP' ? '本地 AI 模型预热中…' : '本地 AI 模型加载中…');
+      setStatus(health.state === 'MODEL_WARMING_UP' ? tr('本地 AI 模型预热中…') : tr('本地 AI 模型加载中…'));
       await sleep(500);
       health = (await fetchHealth()) || health;
     }
@@ -1111,12 +1112,12 @@
     setState(STATE.INITIALIZING);  // 先把按钮定下来，画面区域的高度才稳定
     fitBox();                 // 画面区域按最终的高度摆好，计数器才有地方出现
     appearCounter();
-    setStatus('正在连接本地 AI 服务…');
+    setStatus(tr('正在连接本地 AI 服务…'));
     try {
       if (!await waitBackendReady(generation)) return;  // 1. 后端就绪了吗（等待期间被关闭就直接退出）
-      setStatus('等待摄像头授权…');
+      setStatus(tr('等待摄像头授权…'));
       await openCamera(generation);                // 2. 摄像头
-      setStatus('正在连接识别服务…');
+      setStatus(tr('正在连接识别服务…'));
       await connectSocket(generation);             // 3. WebSocket，等到后端说 server_ready
       if (stale(generation)) return;
       setState(STATE.MIRROR_READY);
@@ -1149,7 +1150,7 @@
     if (busy) return;
     const generation = ++openGeneration;
     setBusy(true);
-    setStatus('正在重新连接本地识别服务…');
+    setStatus(tr('正在重新连接本地识别服务…'));
     try {
       if (!stream || stream.getTracks().every((track) => track.readyState !== 'live')) await openCamera(generation);
       if (stale(generation)) return;
@@ -1183,7 +1184,7 @@
         tipSource = '';
         renderStatus();
       } else {
-        toast(ack.message || '选择动作没有成功，请重试');
+        toast(tr(ack.message) || tr('选择动作没有成功，请重试'));
       }
     } catch (err) {
       toast(describeError(err));
@@ -1201,7 +1202,7 @@
     const token = set.token + 1;         // 这一组的事件凭证：后端确认之后才生效
     try {
       const ack = await sendCommand('start_counting', { exercise });  // 等后端确认了才开始发帧
-      if (!ack.ok) { toast(ack.message || '没能开始计数，请重试'); return; }
+      if (!ack.ok) { toast(tr(ack.message) || tr('没能开始计数，请重试')); return; }
       repCount = 0;
       set.base = 0;             // 新的一轮：后端从 0 数起，这一组也从 0 算
       ended = false;
@@ -1234,7 +1235,7 @@
     try {
       const ack = await sendCommand('pause_counting');
       if (ack.ok) setState(STATE.PAUSED);
-      else { startSending('full'); toast(ack.message || '暂停没有成功'); }
+      else { startSending('full'); toast(tr(ack.message) || tr('暂停没有成功')); }
     } catch (err) {
       teardownSocket();  // 超时或发送失败：不猜后端执行没执行，按连接中断处理
       enterDisconnected();
@@ -1249,7 +1250,7 @@
     try {
       const ack = await sendCommand('resume_counting');   // 后端确认恢复了才继续发帧
       if (ack.ok) { setState(STATE.TRAINING); startSending('full'); }
-      else toast(ack.message || '继续没有成功');
+      else toast(tr(ack.message) || tr('继续没有成功'));
     } catch (err) {
       teardownSocket();
       enterDisconnected();
@@ -1267,7 +1268,7 @@
     stopSending();
     try {
       const ack = await sendCommand('end_training');
-      if (!ack.ok) { if (state === STATE.TRAINING) startSending('full'); toast(ack.message || '结束没有成功'); return; }  // 被拒绝：恢复到发命令之前
+      if (!ack.ok) { if (state === STATE.TRAINING) startSending('full'); toast(tr(ack.message) || tr('结束没有成功')); return; }  // 被拒绝：恢复到发命令之前
       stopPose();             // 不再发帧：把上一帧的骨架清掉，不然看起来像卡住了
       ended = true;
       set.phase = 'idle';     // 这一组没做完，不记入训练记录；数字留在计数器上，重新开始时归零
@@ -1277,9 +1278,9 @@
       const count = summary ? summary.rep_count : ack.rep_count;
       el.status.dataset.sticky = '1';
       setStatus(count > 0
-        ? '训练结束：本次完成 ' + count + ' 次' + exerciseName(ack.exercise || exercise)
-        : '训练结束：本次没有计到有效的' + exerciseName(ack.exercise || exercise));
-      toast('本次完成 ' + count + ' 次', 3200);
+        ? tr('训练结束：本次完成 {0} 次{1}', count, exerciseName(ack.exercise || exercise))
+        : tr('训练结束：本次没有计到有效的{0}', exerciseName(ack.exercise || exercise)));
+      toast(tr('本次完成 {0} 次', count), 3200);
       // 不恢复探测帧：后端这一轮已经结束，收了帧也不处理。重新点「开始自动计数」才恢复发帧
     } catch (err) {
       teardownSocket();
