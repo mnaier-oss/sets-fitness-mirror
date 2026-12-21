@@ -370,6 +370,7 @@ class PoseEstimator:
             iou=self._cfg.nms_iou,
             max_det=self._cfg.max_detections,
             device=self._device,
+            **({"quantize": 16} if self._cfg.half and self._device != "cpu" else {}),
             verbose=False,
         )[0]
         if result.keypoints is None or result.keypoints.xy is None or len(result.boxes) == 0:

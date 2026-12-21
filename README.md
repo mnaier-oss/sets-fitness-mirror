@@ -1,10 +1,10 @@
 # SETS · 训练计数器 + AI 健身镜
 
-SETS 是一个纯本地运行的极简训练计数网页：主页定好「几组、每组几个」，做完一组点一下。其中带一面「AI 健身镜」——对着摄像头做哑铃动作，本地 Python 后端用 YOLO11n-Pose 识别人体关键点、判断动作、自动数次数；数够一组就自动记一组，接着数下一组。
+SETS 是一个纯本地运行的极简训练计数网页：主页定好「几组、每组几个」，做完一组点一下。其中带一面「AI 健身镜」——对着摄像头做哑铃动作，本地 Python 后端默认用 YOLO11n-Pose 识别人体关键点、判断动作、自动数次数；数够一组就自动记一组，接着数下一组。
 
-摄像头画面只在这台电脑上处理：后端不保存图像，训练记录只存在浏览器里，整条链路不联网。
+摄像头画面只在这台电脑上处理：后端不保存图像，训练记录只存在浏览器里，训练过程无需连接云端。
 
-[下载 SETS v2.1.0 完整项目（ZIP）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/v2.1.0/SETS-v2.1.0.zip) · [版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/v2.1.0) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
+[下载 SETS V2.5 应用包（ZIP）](https://github.com/mnaier-oss/sets-fitness-mirror/releases/download/V2.5/SETS-V2.5.zip) · [版本说明](https://github.com/mnaier-oss/sets-fitness-mirror/releases/tag/V2.5) · [维护日志](CHANGELOG.md) · [快速开始](#快速开始)
 
 https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 
@@ -12,11 +12,7 @@ https://github.com/user-attachments/assets/48ca4a78-9ff2-4769-98b0-2503f59f0188
 
 片中为动画演示。实际使用时，健身镜通过本机摄像头识别动作。
 
-| 主页 | 训练中 |
-|:---:|:---:|
-| ![主页](screenshots/05-home-desktop.png) | ![训练中](screenshots/04-training-desktop.png) |
-
-> **状态为实验性。** 支持哑铃侧平举和推肩。当前默认要求双臂完成，若需要单臂容错，可将 backend/params.json 中的 single_arm_counts 改为 true 后重启。旧版容错参数的离线回放漏记 42/649，不能代表当前配置的准确率，仍需真人验证。
+> **V2.5** 支持两项预设和自定义往返动作示教。[查看示教步骤和维护记录](CHANGELOG.md)
 
 ## 功能
 
@@ -61,46 +57,16 @@ python main.py            # 然后打开 http://127.0.0.1:8765/
 
 打开主页 → 进入健身镜 → 允许使用摄像头 → 选动作 → 「开始自动计数」。建议插电使用：笔记本用电池时，系统的省电策略可能让识别慢好几倍。
 
-CPU 就能跑。想用显卡，把 `backend/params.json` 里的 `pose.device` 改成 `"cuda"`，并用 CUDA 版 PyTorch 启动；这条路径目前只做过计时，没有在线上验证过。
+默认使用 CPU。Windows 用户也可安装支持 CUDA 的 PyTorch，从 [Ultralytics 官方权重](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26x-pose.pt) 下载 `yolo26x-pose.pt`，放入 `backend/models/` 后运行 `启动动作学习-GPU.bat`。该脚本使用当前环境的 Python，可通过 SETS_GPU_PYTHON 指定解释器路径。GPU 地址为 http://127.0.0.1:8773/ 。不同端口的浏览器数据彼此独立。
 
-## 测试
+### 动作示教
 
-```bash
-# 后端：会加载真实模型，并自己起一个随机端口的服务做在线测试
-cd backend && python -m unittest discover -s tests -t .
+1. 打开 AI 健身镜，选择「动作示教」，设置 5、8 或 12 秒准备时间。
+2. 点击「开始示范」，摆好每次动作开始时的姿势。手可以举在肩旁。停稳半秒，看到「起势已锁定」再动。
+3. 完整往返 4 次，每次回到起势。再做第 5 次核对，结束时稍停。
+4. 学会后点击「开始自动计数」。如首次起势定位有误，可在收集到第一轮前点「重选起势」。
 
-# 前端：需要 Node.js（开发时用的是 v24），不用浏览器——假 DOM、假摄像头、假 WebSocket
-node --test test_mirror_reliability.mjs
-```
-
-## 目录
-
-```
-index.html            训练计数器 + 健身镜视图（样式和主逻辑都在这一个文件里）
-mirror.js             健身镜逻辑：摄像头、WebSocket、计数器、组流程
-mirror.css            健身镜样式
-backend/
-  main.py             FastAPI 入口：托管网页、健康检查、WebSocket /ws
-  ws_session.py       一个健身镜会话的状态机
-  model_service.py    YOLO11n-Pose 的加载、预热与推理
-  pose_processor.py   关键点 → 身体局部坐标
-  exercise_features.py  身体局部坐标 → 运动特征
-  pipeline.py         选主体 → 坐标 → 特征
-  exercises/          每个动作一套规则；单臂状态机在 base.py
-  bilateral_coordinator.py   两臂协调
-  exercise_manager.py        选动作、开始 / 暂停 / 结束，产生计数事件
-  config.py           全部参数的默认值；用 params.json 覆盖，不必改代码
-  diagnostics.py      诊断日志（只有数值）
-  tools/              摄像头调试、录像回放、推理计时
-  tests/
-  models/             yolo11n-pose.pt
-  recordings/         合成示例录像
-docs/                 开发过程中的状态报告与交接文档
-screenshots/
-设计实验-字体与动效/    字体与动效的实验页面，不被主页面引用
-```
-
-## 它是怎么工作的
+## 预设动作如何计数
 
 ```
 浏览器摄像头 → 定时取一帧 → JPEG → WebSocket
@@ -114,26 +80,16 @@ screenshots/
 
 几个设计上的选择：
 
-- 动作按定义判定，不为了迁就不标准的动作放宽阈值。阈值集中在 `backend/params.json`，每项都有注释。
-- 所有时间约束按真实时间戳计算，不按帧数，所以帧率变化不影响判定。
+- 动作按定义判定，不为了迁就不标准的动作放宽阈值。阈值集中在 `backend/params.json`。
+- 所有时间约束按真实时间戳计算，不按帧数。帧率过低时仍可能错过短暂动作。
 - 后端只保留最新一帧，处理不过来就丢旧帧，不会越积越多。
 - 同一时刻只允许一个健身镜会话。
 
-产品逻辑、验证到什么程度、有哪些已知问题，见 [docs/交接文档_2026-12-05.md](docs/交接文档_2026-12-05.md)；算法与前后端协议的逐项说明，见 [docs/开发状态_2026-12-04.md](docs/开发状态_2026-12-04.md)；后端细节见 [backend/README.md](backend/README.md)。
-
-## 调参与录像回放
-
-下面的命令都在 `backend/` 目录下运行。
-
-- **改阈值**：编辑 `params.json`，重启服务生效。`python config.py` 会打印当前生效的全部参数。
-- **录一段自己的关键点录像**，同时实时看特征：`python tools/feature_debug.py --record recordings/check.jsonl`。
-- **回放并重跑识别器**：`python tools/replay.py recordings/demo_synthetic.jsonl --plot`。Windows 下也可以把录像文件拖到 `回放录制.bat` 上。
-
-仓库里只有一份合成示例 `demo_synthetic.jsonl`。真人录像不随仓库发布，`backend/recordings/` 下新录的文件默认也不会被 git 跟踪。
+示教会从多次往返中学习运动轨迹，比较候选表示与约束，再用一次新动作核对计数。预设动作继续采用原来的识别规则。
 
 ## 已知限制
 
-- 只支持两个动作；阈值按一个人调，换人、换机位很可能要重新调参。
+- 示教模板仅在当前连接有效。优先使用机位固定、关节可见的完整往返动作。新示教提示以中文显示。
 - 帧率很低（例如电池供电）时会整段漏记；放宽参数后，没做满的半程动作有可能被记。
 - 直接打开健身镜会沿用当前训练或主页计划。切换计划动作后需要重新选择识别动作。
 - 用时累计手动训练页的可见时间和健身镜自动计数时间，暂停、等待选择动作和结束动画不计入健身镜用时。
@@ -142,7 +98,7 @@ screenshots/
 ## 隐私
 
 - 摄像头画面只在浏览器和本机后端之间传输，后端不保存任何图像。
-- 后端不记训练记录。诊断日志 `backend/logs/trace_*.jsonl` 只有数值，最多 30 份、保留 7 天，自动清理，并且不进仓库。
+- 默认关闭逐帧诊断。遮脸只改变屏幕预览，旁人可能入镜。暂停时预览继续，关闭健身镜会释放摄像头。
 - 训练计划和进度只存在浏览器的 `localStorage`。
 
 ## 许可
@@ -159,10 +115,9 @@ screenshots/
 
 **SETS** is a local-first workout counter with an optional AI mirror. Plan your sets on the home page and tap after each one, or open the mirror, do dumbbell exercises in front of your webcam, and let a local Python backend count your reps with YOLO11n-Pose. Nothing leaves the machine: the backend stores no images, and your progress stays in the browser's `localStorage`.
 
-- **Status:** experimental. Only the dumbbell lateral raise and shoulder press are supported; the thresholds were tuned on one person, and the latest changes have only been validated by offline replay.
+- Two presets plus guided learning for repeated out-and-back movements. The learned template lasts for the current connection. New teaching prompts are in Chinese.
 - **Counter only:** open `index.html` in a browser.
 - **Mirror:** `python -m pip install -r backend/requirements.txt`, then `cd backend && python main.py` and open `http://127.0.0.1:8765/`. On Windows, double-click `启动本地服务.bat`.
-- **Tests:** `cd backend && python -m unittest discover -s tests -t .` and `node --test test_mirror_reliability.mjs`.
 - **License:** AGPL-3.0. The bundled YOLO11n-Pose weights and the `ultralytics` package are AGPL-3.0 as well; see `THIRD-PARTY-NOTICES.md`.
 
-The UI and the docs are in Chinese.
+The main interface supports six languages. Documentation is primarily in Chinese.

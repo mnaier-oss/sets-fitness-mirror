@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<meta name="application-version" content="V2.5">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
@@ -15,7 +16,7 @@
 <!-- 添加到主屏幕时的图标；manifest.json 让安卓也能以独立窗口打开（仅这两个文件缺失时才会退回普通网页，不影响使用） -->
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="mirror.css">
+<link rel="stylesheet" href="mirror.css?v=sets10">
 <style>
 /* ============================================================
    设计规范 · 令牌
@@ -26,6 +27,10 @@
   --surface: #17171a;
   --fill: rgba(255, 255, 255, .07);
   --fill-2: rgba(255, 255, 255, .12);
+  --menu-bg: linear-gradient(160deg, #232428, #191a1d 80%);
+  --menu-border: 1px solid #ffffff19;
+  --menu-shadow: inset 0 1px #ffffff06, 0 4px 10px #0003, 0 18px 46px #0008;
+  --menu-active: #bdf34b15;
   --line: rgba(255, 255, 255, .08);
   --line-2: rgba(255, 255, 255, .16);
   --fg: #f5f5f7;
@@ -168,39 +173,44 @@ ul { padding: 0; list-style: none; }
 #language {
   display: flex; align-items: center; gap: 7px;
   height: 40px; padding: 0 12px;
-  border: 0; border-radius: 14px;
-  background: transparent; color: var(--fg-2);
+  border: 1px solid #ffffff12; border-radius: 14px;
+  background: #ffffff06; color: var(--fg-2);
   font-size: 12px; font-weight: 600;
   transition: background .18s, color .18s;
 }
-#language:hover, #language[aria-expanded="true"] { color: var(--acc); background: #bdf34b10; }
+#language:hover, #language[aria-expanded="true"] { color: var(--acc); background: #bdf34b0e; border-color: #bdf34b44; }
 #language[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 #languageList {
   position: absolute; inset-inline-end: 0; top: calc(100% + 7px);
-  width: min(216px, 74vw); padding: 6px;
-  max-height: calc(100dvh - 84px - var(--safe-t)); overflow: auto;
-  border: 1px solid #ffffff18; border-radius: 20px;
-  background: #19191c; box-shadow: 0 18px 48px #0009;
+  width: min(222px, 74vw);
+  max-height: calc(100dvh - 84px - var(--safe-t));
   transform-origin: top right;
 }
-#languageList button {
+#languageList:dir(rtl) { transform-origin: top left; }
+.choice-menu {
+  padding: 6px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  border: var(--menu-border); border-radius: 18px;
+  background: var(--menu-bg); box-shadow: var(--menu-shadow);
+}
+.choice-menu > * {
   display: flex; align-items: center; width: 100%; gap: 12px;
-  min-height: 44px; padding: 8px 12px; border: 0; border-radius: 14px;
+  min-height: 44px; padding: 8px 12px; border: 0; border-radius: 12px; cursor: pointer;
+  transition: background-color .14s, color .14s;
   font-size: 15px; font-weight: 500; color: var(--fg); background: transparent;
 }
-#languageList small { width: 22px; font-size: 10px; font-weight: 600; opacity: .6; }
-#languageList button:is(:hover, :focus-visible) { background: #ffffff0d; outline-offset: -2px; }
-#languageList button[aria-pressed="true"] { background: #bdf34b15; color: var(--acc); }
-#languageList button[aria-pressed="true"]:focus-visible { outline: 1px solid #bdf34b66; }
-#languageList button[aria-pressed="true"]::after {
-  content: ""; width: 6px; height: 11px; margin-inline-start: auto;
+#languageList small { width: 22px; font-size: 11px; letter-spacing: .04em; font-weight: 600; opacity: .65; }
+.choice-menu > :is(:hover, :focus-visible, .active) { background: var(--fill); outline-offset: -2px; }
+.choice-menu > :is([aria-pressed="true"], [aria-selected="true"]) { background: var(--menu-active); color: var(--acc); }
+.choice-menu > :focus-visible { outline: 1px solid #bdf34b66; }
+.choice-menu > :is([aria-pressed="true"], [aria-selected="true"])::after {
+  content: ""; width: 6px; height: 11px; flex: none; margin-inline-start: auto;
   border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #languageList { animation: reveal-language .18s ease-out; }
-  #language .chevron { transition: transform .18s; }
+  .choice-menu { animation: menu-open .22s cubic-bezier(.16,1,.3,1); }
+  .chevron { transition: transform .2s, color .2s; }
 }
-@keyframes reveal-language { from { opacity: 0; transform: translateY(-5px) scale(.97); } }
+@keyframes menu-open { from { opacity: 0; transform: scale(.955); } }
 @media (max-width: 380px) {
   html:lang(ja) .field { padding-inline: 6px; }
   html:lang(ja) .field input { width: 48px; }
@@ -763,7 +773,18 @@ kbd {
 }
 .input:focus { background: rgba(255, 255, 255, .09); box-shadow: 0 0 0 3px rgba(189, 243, 75, .3); }
 .input::placeholder { color: var(--fg-3); }
-.ex-name-input { flex: 1; min-width: 0; font-weight: 500; }
+.ex-picker { position: relative; flex: 1; min-width: 0; }
+.ex-name-input { padding-inline-end: 36px; font-weight: 500; }
+.ex-picker .chevron {
+  position: absolute; top: calc(50% - 3px); inset-inline-end: 14px;
+  color: var(--fg-2); pointer-events: none;
+}
+.ex-name-input[aria-expanded="true"] + .chevron { transform: rotate(180deg); color: var(--acc); }
+#exerciseChoices {
+  position: fixed; z-index: 15; scrollbar-color: #ffffff35 transparent;
+  scroll-padding-block: 6px; scroll-snap-type: y proximity;
+}
+#exerciseChoices > * { overflow-wrap: anywhere; user-select: none; scroll-snap-align: start; }
 .mini {
   width: 40px;
   height: 40px;
@@ -934,7 +955,7 @@ kbd {
           <span id="languageCode" aria-hidden="true">中</span>
           <svg class="chevron" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 1l4 4 4-4"/></svg>
         </button>
-        <div id="languageList" role="group" aria-label="语言" hidden></div>
+        <div class="choice-menu" id="languageList" role="group" aria-label="语言" hidden></div>
       </div>
       <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
         <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
@@ -972,7 +993,7 @@ kbd {
       <div class="row row-mirror" id="mirrorRow">
         <div class="row-main">
           <div class="row-title">AI 健身镜</div>
-          <div class="row-sub" id="mirrorHomeSub">对着摄像头做动作，自动数次数（需要先启动本地服务）</div>
+          <div class="row-sub" id="mirrorHomeSub">对着镜头训练，自动计次</div>
         </div>
         <button class="pill pill-mirror" id="mirrorOpen" type="button" data-press="0.95">打开健身镜</button>
       </div>
@@ -1105,21 +1126,28 @@ kbd {
 
   <!-- ========== AI 健身镜（由 mirror.js 驱动；动作识别和计数都在本地 Python 后端） ========== -->
   <section class="view view-mirror" id="view-mirror" aria-label="AI 健身镜" hidden>
-    <header class="topbar">
+    <header class="topbar" data-in="fade">
       <button class="iconbtn" id="mirrorClose" type="button" data-press="0.86" aria-label="关闭健身镜" title="关闭健身镜">
         <svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
       <div class="topbar-title">AI 健身镜</div>
+      <button id="faceButton" type="button" class="iconbtn" aria-label="遮脸设置" title="遮脸设置" aria-haspopup="dialog">
+        <svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M21 13.5V10a7 7 0 0 0-7-7h-4a7 7 0 0 0-7 7v4a7 7 0 0 0 7 7h3.5L21 13.5ZM13.5 21v-3a4.5 4.5 0 0 1 4.5-4.5h3M8 9h.25M14 9h.25M8 13q2 2.2 4 0"/></svg>
+      </button>
       <button class="iconbtn js-fullscreen" type="button" data-press="0.86" aria-label="切换全屏" title="全屏">
         <svg class="ic ic-expand" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
         <svg class="ic ic-compress" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
       </button>
     </header>
 
-    <div class="mirror-stage scroll">
+    <div class="mirror-space scroll">
+    <div class="mirror-work">
+    <div class="mirror-stage">
       <div class="mirror-video" id="mirrorVideoBox">
         <video id="mirrorVideo" playsinline muted autoplay></video>
-        <canvas id="mirrorOverlay"></canvas>
+        <canvas class="waiting" id="mirrorPicture" aria-hidden="true"></canvas>
+        <canvas id="mirrorOverlay" aria-hidden="true"></canvas>
+        <div id="pictureNote" role="status" hidden></div>
         <div class="mirror-placeholder" id="mirrorPlaceholder">摄像头还没打开</div>
         <!-- 计数器分三层：外层定位，中层飞行和缩放，内层滚动数字。健身镜打开期间一直在，不随选动作、换组而重建 -->
         <div class="mirror-count-anchor" id="mirrorCount" role="img" aria-live="polite" hidden>
@@ -1128,21 +1156,44 @@ kbd {
             <div class="mirror-ratio mirror-sets" id="mirrorSetRow"><span id="mirrorSetValue"></span><span class="mirror-slash" aria-hidden="true">/</span><span class="mirror-target" id="mirrorSetTotal">—</span></div>
           </div>
         </div>
-        <div class="mirror-status" id="mirrorStatus"></div>
+
         <pre class="mirror-debug" id="mirrorDebug" aria-hidden="true"></pre>
-        <button class="mirror-debug-toggle" id="mirrorDebugToggle" type="button">调试信息</button>
+        <span class="camera-lens" aria-hidden="true"></span>
+        <div id="teachCue" aria-hidden="true" hidden></div>
       </div>
     </div>
 
-    <div class="mirror-controls">
+    <div class="trip" id="trip" data-in="rise" data-delay="85">
+        <div><strong id="tripTitle">往返进度</strong><span id="tripState">等待开始</span><output id="tripValue">—</output></div>
+        <div class="tripTrack"><i id="tripFill"></i><em id="tripHome"></em><em id="tripTurn"></em></div>
+        <div><span id="tripStart">起点</span><span id="tripEnd">折返</span></div>
+      </div>
+    <div class="mirror-controls" data-in="rise" data-delay="125">
+      <div class="mirror-guide">
+        <div class="mirror-kicker" id="mirrorKicker">准备训练</div>
+        <div class="mirror-status" id="mirrorStatus" role="status"></div>
+      </div>
       <div class="mirror-exercises" role="radiogroup" aria-label="选择动作">
-        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="lateral_raise">哑铃侧平举</button>
-        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="shoulder_press">哑铃推肩</button>
+        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="lateral_raise"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="7" r="3"/><path d="M3 14h26M3 11v6m26-6v6M12 14l1 12m7-12-1 12M13 23h6"/></svg>哑铃侧平举</button>
+        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="shoulder_press"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="11" r="3"/><path d="M7 5v9l5 3 1 11m12-23v9l-5 3-1 11M4 5h6m12 0h6M13 25h6"/></svg>哑铃推肩</button>
+        <button class="mirror-ex" type="button" role="radio" aria-checked="false" data-exercise="learned"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7v18M7 16h18"/></svg>动作示教</button>
+      </div>
+      <div class="teachRow" id="teachRow" hidden>
+        <label>起势准备
+          <span class="prep-picker">
+            <select id="prepTime"><option value="5">5 秒</option><option value="8">8 秒</option><option value="12">12 秒</option></select>
+            <svg class="chevron" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l4 4 4-4"/></svg>
+          </span>
+        </label>
+        <button type="button" id="teachAgain">重新示范</button>
+        <button type="button" id="teachRelock" hidden>重选起势</button>
       </div>
       <div class="mirror-buttons">
         <button class="btn btn-primary" id="mirrorPrimary" type="button" data-press="0.965" disabled>开始自动计数</button>
         <button class="linkbtn" id="mirrorEnd" type="button" data-press="0.96" hidden>结束训练</button>
       </div>
+    </div>
+    </div>
     </div>
   </section>
 
@@ -1161,6 +1212,7 @@ kbd {
   </div>
 </div>
 
+<div id="exerciseChoices" class="choice-menu" role="listbox" aria-label="动作名称" hidden></div>
 <datalist id="ex-suggestions">
   <option value="俯卧撑"></option>
   <option value="深蹲"></option>
@@ -1226,7 +1278,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     "重新开始": ["Restart", "最初から", "Заново", "Reiniciar", "إعادة البدء"],
     "放弃这次训练": ["Discard workout", "トレーニングを破棄", "Отменить тренировку", "Descartar sesión", "إلغاء التدريب"],
     "AI 健身镜": ["AI Mirror", "AIフィットネスミラー", "ИИ-зеркало", "Espejo IA", "مرآة ذكية"],
-    "对着摄像头做动作，自动数次数（需要先启动本地服务）": ["Start the local service to count reps on camera.", "ローカルサービスを起動すると、カメラで回数を自動計測できます。", "Запустите локальную службу для подсчёта повторений с камеры.", "Inicia el servicio local para contar repeticiones con la cámara.", "شغّل الخدمة المحلية لعدّ التكرارات بالكاميرا."],
+    "对着镜头训练，自动计次": ["Start the local service to count reps on camera.", "ローカルサービスを起動すると、カメラで回数を自動計測できます。", "Запустите локальную службу для подсчёта повторений с камеры.", "Inicia el servicio local para contar repeticiones con la cámara.", "شغّل الخدمة المحلية لعدّ التكرارات بالكاميرا."],
     "打开健身镜": ["Open mirror", "ミラーを開く", "Открыть", "Abrir", "فتح المرآة"],
     "开始新的训练": ["New workout", "新しいトレーニング", "Новая тренировка", "Nuevo entrenamiento", "تدريب جديد"],
     "默认计数": ["Quick count", "クイック計測", "Счётчик", "Conteo rápido", "عدّ سريع"],
@@ -2502,6 +2554,98 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
      ============================================================ */
   const rowOf = (input) => state.plan.find((r) => r.id === input.closest('.ex-row').dataset.id);
 
+  // 计划中每一行共用一个浮层。焦点留在输入框，保留自由输入和中文输入法。
+  const suggestions = $('#exerciseChoices');
+  let owner = null, highlighted = -1;
+  function closeSuggestions() {
+    if (!owner) return;
+    owner.setAttribute('aria-expanded', 'false');
+    owner.removeAttribute('aria-activedescendant');
+    suggestions.hidden = true;
+    owner = null;
+    highlighted = -1;
+  }
+  function placeSuggestions() {
+    if (!owner) return;
+    const r = owner.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop || 0;
+    const bottom = top + (viewport?.height || innerHeight);
+    const below = bottom - r.bottom - 16, above = r.top - top - 16;
+    const up = below < 220 && above > below;
+    if (!r.width || r.top >= bottom || r.bottom <= top || Math.max(above, below) < 56) {
+      closeSuggestions();
+      return;
+    }
+    const room = up ? above : below;
+    const rows = Math.max(1, Math.min(5, Math.floor((room - 14) / 44)));
+    Object.assign(suggestions.style, {
+      left: r.left + 'px', width: r.width + 'px',
+      maxHeight: (rows * 44 + 14) + 'px',
+      top: up ? 'auto' : (r.bottom + 7) + 'px',
+      bottom: up ? (innerHeight - r.top + 7) + 'px' : 'auto',
+      transformOrigin: up ? 'bottom center' : 'top center'
+    });
+  }
+  function suggest(input, filter = false) {
+    if (owner !== input) closeSuggestions();
+    const query = filter ? input.value.trim().toLocaleLowerCase() : '';
+    const names = Array.from($('#ex-suggestions').options, o => o.value)
+      .filter(value => value.toLocaleLowerCase().includes(query));
+    if (!names.length) return closeSuggestions();
+    owner = input;
+    highlighted = -1;
+    input.setAttribute('aria-expanded', 'true');
+    input.removeAttribute('aria-activedescendant');
+    suggestions.replaceChildren(...names.map((name, i) => {
+      const item = node('div', null, name);
+      item.id = 'exercise-choice-' + i;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(name === input.value));
+      return item;
+    }));
+    suggestions.hidden = false;
+    placeSuggestions();
+    const selected = suggestions.querySelector('[aria-selected="true"]');
+    suggestions.scrollTop = selected ? selected.offsetTop - 6 : 0;
+  }
+  function chooseSuggestion(item) {
+    if (!item || !owner) return;
+    const input = owner;
+    input.value = item.textContent.slice(0, input.maxLength);
+    closeSuggestions();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  suggestions.addEventListener('mousedown', e => e.preventDefault());
+  suggestions.addEventListener('click', e => chooseSuggestion(e.target.closest('[role=option]')));
+  el.exList.addEventListener('click', e => {
+    if (!e.target.matches('.ex-name-input')) return;
+    if (owner === e.target) closeSuggestions();
+    else suggest(e.target);
+  });
+  el.exList.addEventListener('keydown', e => {
+    if (!e.target.matches('.ex-name-input') || e.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!owner) suggest(e.target);
+      if (!owner) return;
+      const items = suggestions.children;
+      items[highlighted]?.classList.remove('active');
+      highlighted = e.key === 'ArrowDown' ? (highlighted + 1) % items.length
+        : (highlighted <= 0 ? items.length : highlighted) - 1;
+      items[highlighted].classList.add('active');
+      owner.setAttribute('aria-activedescendant', items[highlighted].id);
+      items[highlighted].scrollIntoView({ block: 'nearest' });
+    } else if (owner && e.key === 'Escape') closeSuggestions();
+    else if (owner && e.key === 'Enter' && highlighted >= 0) chooseSuggestion(suggestions.children[highlighted]);
+    else return;
+    e.preventDefault();
+  });
+  el.exList.addEventListener('focusout', closeSuggestions);
+  el.exList.parentElement.addEventListener('scroll', closeSuggestions);
+  window.addEventListener('resize', placeSuggestions);
+  window.visualViewport?.addEventListener('resize', placeSuggestions);
+  window.visualViewport?.addEventListener('scroll', placeSuggestions);
+
   // 三个小按钮的无障碍标签带上动作名，改名后同步更新
   function labelButtons(li, name) {
     const what = name.trim() || tr('这个动作');
@@ -2521,8 +2665,18 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
 
     const name = node('input', 'input ex-name-input');
     Object.assign(name, { type: 'text', maxLength: 20, placeholder: tr('动作名称'), value: row.name, enterKeyHint: 'done' });
-    name.setAttribute('list', 'ex-suggestions');
+    name.autocomplete = 'off';
+    name.setAttribute('role', 'combobox');
+    name.setAttribute('aria-controls', suggestions.id);
+    name.setAttribute('aria-autocomplete', 'list');
+    name.setAttribute('aria-expanded', 'false');
     name.setAttribute('aria-label', tr('动作 {0} 名称', index + 1));
+    const picker = node('div', 'ex-picker');
+    picker.append(name, language.querySelector('.chevron').cloneNode(true));
+    name.addEventListener('input', e => {
+      if (e.isTrusted && !e.isComposing) suggest(name, true);
+    });
+    name.addEventListener('compositionend', () => suggest(name, true));
 
     const mini = (act, icon, disabled) => {
       const b = node('button', 'mini');
@@ -2535,7 +2689,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
     };
     const line1 = node('div', 'ex-line1');
     line1.append(
-      name,
+      picker,
       mini('up', MINI_ICON.up, index === 0),
       mini('down', MINI_ICON.down, index === count - 1),
       (() => { const b = mini('del', MINI_ICON.del, false); b.classList.add('is-del'); return b; })(),
@@ -2575,6 +2729,7 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   }
 
   RENDER.plan = (opts = {}) => {
+    closeSuggestions();
     document.title = tr('自定义计划') + ' · SETS';
     if (!Array.isArray(state.plan)) {
       state.plan = TEMPLATE().map((t) => ({ id: nextId(), ...t }));
@@ -2895,6 +3050,24 @@ var Motion=(()=>{var Pr=Object.defineProperty;var Mo=Object.getOwnPropertyDescri
   };
 })();
 </script>
-<script src="mirror.js" defer></script>
+<dialog id="faceDialog" aria-labelledby="faceTitle">
+<div class="faceHead">
+  <strong id="faceTitle" tabindex="-1" autofocus>遮脸设置</strong>
+  <button id="faceClose" type="button" aria-label="关闭">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+      <path d="M3.5 3.5l9 9m0-9l-9 9"/>
+    </svg>
+  </button>
+</div>
+<label class="mask-setting" for="faceEnabled">遮挡面部<input type="checkbox" role="switch" id="faceEnabled" checked></label>
+<div id="faceOptions"><div id="faceList"></div>
+<button id="faceAdd" type="button">
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.5v11M2.5 8h11"/></svg>
+  导入本地图片
+</button><input type="file" hidden id="faceFile" accept="image/jpeg,image/png,image/webp">
+<p>支持 JPG、PNG、WebP，最大 8 MB。图片仅在当前页面使用。</p><p id="faceError" role="alert"></p></div><p id="facePrivacy">贴纸只跟随当前识别的人，旁人可能入镜。</p>
+</dialog>
+<script src="stickers.js?v=sets6" defer></script>
+<script src="mirror.js?v=sets10" defer></script>
 </body>
 </html>

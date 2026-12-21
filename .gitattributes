@@ -1,0 +1,14 @@
+backend/tests export-ignore
+backend/measurements export-ignore
+backend/recordings export-ignore
+backend/README.md export-ignore
+backend/recording.py export-ignore
+backend/tools/* export-ignore
+backend/tools/wait_ready.py -export-ignore
+test_mirror_reliability.mjs export-ignore
+docs export-ignore
+screenshots export-ignore
+设计实验-字体与动效 export-ignore
+回放录制.bat export-ignore
+打开特征测试.bat export-ignore
+*.bat -text

@@ -2,7 +2,7 @@
 
 只负责「看」：不参与任何判断；写不下去就安静地停掉，绝不让计数受影响。
 日志里只有数值（检测框、置信度、关键点坐标、特征、状态机阶段），不含任何画面。
-每帧一行 JSON，放在 backend/logs/trace_<时间>_<会话>.jsonl。环境变量 MIRROR_TRACE=0 可以关掉。
+每帧一行 JSON，放在 backend/logs/trace_<时间>_<会话>.jsonl。环境变量 MIRROR_TRACE=1 可开启，默认关闭。
 旧日志会自动删：最多留 30 份、只留 7 天。
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ class TraceRecorder:
     """一次连接对应一份诊断日志。"""
 
     def __init__(self, session_id: str, enabled: bool | None = None, directory: Path = LOG_DIR) -> None:
-        self.enabled = (os.environ.get("MIRROR_TRACE", "1") != "0") if enabled is None else enabled
+        self.enabled = (os.environ.get("MIRROR_TRACE", "0") == "1") if enabled is None else enabled
         self.path: Path | None = None
         self._file = None
         self._lines = 0

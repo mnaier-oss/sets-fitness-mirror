@@ -37,8 +37,9 @@ class PosePipeline:
         self.pose_processor.reset()
         self.feature_extractor.reset()
 
-    def process(self, detections: list[PersonDetection], timestamp: float, image_height: float,
-                image_width: float | None = None) -> PipelineFrame:
+    def track_pose(self, detections: list[PersonDetection], timestamp: float, image_height: float,
+                   image_width: float | None = None) -> tuple[PersonDetection | None, int, PoseFrame]:
+        """持续跟踪同一主体，暂停预览只需要到这一步。"""
         subject, subject_id = self.tracker.update(detections, timestamp)
         pose = self.pose_processor.process(
             subject.keypoints if subject is not None else None,
@@ -47,6 +48,11 @@ class PosePipeline:
             subject.bbox if subject is not None else None,
             image_width,
         )
+        return subject, subject_id, pose
+
+    def process(self, detections: list[PersonDetection], timestamp: float, image_height: float,
+                image_width: float | None = None) -> PipelineFrame:
+        subject, subject_id, pose = self.track_pose(detections, timestamp, image_height, image_width)
         features = self.feature_extractor.update(pose)
         return PipelineFrame(timestamp, subject, subject_id, pose, features)
 

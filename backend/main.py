@@ -31,7 +31,7 @@ from ws_session import MirrorSession
 
 log = logging.getLogger("mirror.server")
 
-FRONTEND_FILES = ("index.html", "mirror.css", "mirror.js", "manifest.json")  # 只托管这些，backend 目录不对外
+FRONTEND_FILES = ("index.html", "mirror.css", "mirror.js", "stickers.js", "manifest.json")  # 只托管这些，backend 目录不对外
 
 
 class SessionRegistry:
@@ -70,7 +70,7 @@ def create_app(config=None, model: PoseModelService | None = None) -> FastAPI:
         yield
         model.release()
 
-    app = FastAPI(title="AI Fitness Mirror", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(version="V2.5", title="AI Fitness Mirror", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.model = model
     app.state.registry = registry
     app.state.config = config
@@ -162,14 +162,19 @@ def main() -> int:
     parser.add_argument("--host", help="默认取配置里的 127.0.0.1")
     parser.add_argument("--port", type=int, help="默认取配置里的端口")
     parser.add_argument("--log-level", default="info")
+    parser.add_argument("--gpu",action="store_true",help="CUDA device 0 with FP16")
+    parser.add_argument("--weights",type=Path,help="Trusted local pose model")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
                         datefmt="%H:%M:%S")
     config = load_config()
+    if args.gpu or args.weights:
+        from motion_lab import lab_config
+        config = lab_config(args.weights,args.gpu)
     app = create_app(config)
-    log.info("serving on http://%s:%s/  (model: %s, CPU)", config.server_host, args.port or config.server_port,
-             config.pose.model_path)
+    log.info("serving on http://%s:%s/  (model: %s, %s)", config.server_host, args.port or config.server_port,
+             config.pose.model_path,config.pose.device)
     uvicorn.run(app, host=args.host or config.server_host, port=args.port or config.server_port,
                 log_level=args.log_level, access_log=False, ws_max_size=MAX_FRAME_BYTES)
     return 0

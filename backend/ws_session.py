@@ -12,7 +12,7 @@
 训练状态：
     MIRROR_OPEN      已连接，未开始计数。只低频处理探测帧，用来提示用户站位，不运行动作状态机
     COUNTING         计数中
-    PAUSED           暂停：不处理帧，不产生计数
+    PAUSED           暂停：可选实时预览，不提取运动特征、不计数
     TRAINING_ENDED   已结束：不能再计数，要重新「开始计数」才行
 """
 from __future__ import annotations
@@ -108,6 +108,10 @@ class MirrorSession:
         self._state = TrainingState.MIRROR_OPEN
         self._exercise: str | None = None
         self._manager = ExerciseManager(config)
+        self._config = config
+        self._lesson = self._learned = self._custom = None
+        self._live_preview = False
+        self._paused_preview = False
         self._pipeline = PosePipeline(config)
         self._sequence = FrameSequence()
         # 帧槽（容量 1）
@@ -446,6 +450,8 @@ class MirrorSession:
 
     def _set_state(self, state: TrainingState) -> None:
         self._state = state
+        if state is not TrainingState.PAUSED:
+            self._paused_preview = False
         self._take_packet()  # 状态切换之前抓的帧已经过期，不让它参与新状态
         log.info("session %s: %s (exercise=%s, reps=%d)", self.session_id, state.value, self._exercise,
                  self._stats["reps"])
@@ -455,9 +461,72 @@ class MirrorSession:
             self._active_seconds += time.perf_counter() - self._counting_since
             self._counting_since = None
 
+    def _cmd_lesson(self, cmd):
+        # Reuse the lab's guided workflow in the existing mirror session.
+        if self._state in (TrainingState.COUNTING, TrainingState.PAUSED):
+            return self._ack(cmd, ok=False, error="not_allowed_while_counting"), []
+        from motion_lab import Lesson
+        op = cmd.get("op")
+        if op == "teach":
+            start_at = cmd.get("start_at", 0.)
+            if type(start_at) not in (float, int) or not 0 <= start_at < 1e10:
+                return self._ack(cmd, ok=False, error="bad_request"), []
+            self._lesson = Lesson()
+            self._lesson.command(dict(op="teach", guided=True, joint=True, start_at=start_at))
+            self._pipeline.reset()
+        elif op == "cancel":
+            self._lesson = None
+        elif op != "preview":
+            return self._ack(cmd, ok=False, error="unknown_command"), []
+        self._live_preview = True
+        self._set_state(TrainingState.MIRROR_OPEN)
+        return self._ack(cmd), []
+
+    def _teach_frame(self, frame):
+        try:
+            status = self._lesson.update(frame)["guide"]
+            if not status["review"]:
+                return status
+            self._post(dict(type="lesson", stage="checking", hint=status["hint"]))
+            result = self._lesson.command({"op":"review"})
+            if "template" not in result:
+                self._post(dict(type="lesson", stage="teach", **result["guide"]))
+                return result["guide"]
+            from motion_path import Template
+            self._learned = Template.parse(result["template"])
+            self._exercise = "learned"
+            warn = bool(result["stats"]["ranking"][0]["failed"])
+            self._post(dict(type="lesson", stage="done", warning=warn))
+        except ValueError as exc:
+            self._post(dict(type="lesson", stage="failed", hint=str(exc)))
+        except Exception:
+            log.exception("lesson failed")
+            self._post(dict(type="lesson", stage="failed", hint="学习中断，请重新示范"))
+        self._lesson = None
+        return None
+
+    def _progress(self, features):
+        # Display-only normalization of the existing recognition features.
+        arms = [features.left, features.right]
+        if not all(a.valid for a in arms):
+            return None
+        if self._exercise=="lateral_raise":
+            cfg = self._config.lateral_raise
+            lo,hi = cfg.return_angle,cfg.top_angle
+            values = [a.raise_angle for a in arms]
+        elif self._exercise=="shoulder_press":
+            cfg = self._config.shoulder_press
+            lo,hi = cfg.bottom_height,cfg.top_height
+            values = [a.wrist_height for a in arms]
+        else:
+            return None
+        if hi<=lo or not all(math.isfinite(v) for v in values):
+            return None
+        return sum(max(0.,min(1.,(x-lo)/(hi-lo))) for x in values)/2
+
     def _cmd_select_exercise(self, cmd: dict):
         name = cmd.get("exercise") or self._exercise
-        if name not in RECOGNIZERS:
+        if name not in RECOGNIZERS and not (name=="learned" and self._learned is not None):
             return self._ack(cmd, ok=False, error="unknown_exercise" if name else "no_exercise_selected"), []
         if self._state in (TrainingState.COUNTING, TrainingState.PAUSED):
             return self._ack(cmd, ok=False, error="not_allowed_while_counting"), []
@@ -470,9 +539,16 @@ class MirrorSession:
         if self._state is TrainingState.PAUSED:
             return self._ack(cmd, ok=False, error="already_paused"), []
         name = cmd.get("exercise") or self._exercise
-        if name not in RECOGNIZERS:
+        if name not in RECOGNIZERS and not (name=="learned" and self._learned is not None):
             return self._ack(cmd, ok=False, error="unknown_exercise" if name else "no_exercise_selected"), []
-        self._manager.start_exercise(name)  # 计数从 0 开始，状态机是全新的
+        self._lesson = self._custom = None
+        if name=="learned":
+            from exercises.learned import Counter
+            self._custom = Counter(self._learned)
+            self._manager = self._custom.manager
+        else:
+            self._manager = ExerciseManager(self._config)
+            self._manager.start_exercise(name)
         self._pipeline.reset()  # 不沿用探测阶段的平滑状态
         self._exercise = name
         self._reps = []
@@ -487,7 +563,8 @@ class MirrorSession:
         self._manager.pause()
         self._accumulate()
         self._set_state(TrainingState.PAUSED)
-        return self._ack(cmd), []
+        self._paused_preview = cmd.get("live_preview") is True
+        return {**self._ack(cmd), "live_preview": self._paused_preview}, []
 
     def _cmd_resume_counting(self, cmd: dict):
         if self._state is not TrainingState.PAUSED:
@@ -521,6 +598,7 @@ class MirrorSession:
         return self._ack(cmd), [{"type": "mirror_closed", "session_id": self.session_id}]
 
     _HANDLERS = {
+        "lesson": _cmd_lesson,
         "select_exercise": _cmd_select_exercise,
         "start_counting": _cmd_start_counting,
         "pause_counting": _cmd_pause_counting,
@@ -558,12 +636,13 @@ class MirrorSession:
             self._bump("ignored_frames")
             return
         state = self._state
-        if state not in (TrainingState.MIRROR_OPEN, TrainingState.COUNTING):
-            self._bump("ignored_frames")  # 暂停或已结束：不处理，也就不可能计数
+        preview_only = state is TrainingState.PAUSED and self._paused_preview
+        if not preview_only and state not in (TrainingState.MIRROR_OPEN, TrainingState.COUNTING):
+            self._bump("ignored_frames")
             return
         now = time.perf_counter()
         if state is TrainingState.MIRROR_OPEN:
-            if now - self._last_probe_at < PROBE_MIN_INTERVAL:
+            if not self._live_preview and now - self._last_probe_at < PROBE_MIN_INTERVAL:
                 self._bump("ignored_frames")
                 return
             self._last_probe_at = now
@@ -584,9 +663,28 @@ class MirrorSession:
             self._post_error("model_not_ready", str(exc))
             return
         counting = state is TrainingState.COUNTING
-        frame = self._pipeline.process(detections, packet.capture_ts, image.shape[0], image.shape[1])
-        events = self._manager.process(frame.features) if counting else []
         height, width = image.shape[:2]
+        ui = {}
+        events = []
+        frame = None
+        if preview_only:
+            _, _, pose_frame = self._pipeline.track_pose(detections, packet.capture_ts, height, width)
+            ui["preview_only"] = True
+        else:
+            frame = self._pipeline.process(detections, packet.capture_ts, height, width)
+            pose_frame = frame.pose
+            if counting and self._custom is not None:
+                from motion_path import Sample
+                view = self._custom.update(Sample.from_pose(frame.pose, frame.subject_id))
+                events = self._custom.last_events
+                limits = self._learned.limits
+                ui.update(progress=view["progress"], lesson_reason=view["reason"],
+                          home=limits.home, turn=limits.turn, phase=view["phase"])
+            elif counting:
+                events = self._manager.process(frame.features)
+                ui["progress"] = self._progress(frame.features)
+            elif self._lesson is not None:
+                ui["guide"] = self._teach_frame(frame)
         for event in events:
             self._bump("reps")
             self._reps.append({"rep_count": event.rep_count, "capture_ts": round(event.end_ts, 3),
@@ -601,13 +699,14 @@ class MirrorSession:
             self._stats["processed_frames"] += 1
             self._infer_ms.append(infer_ms)
         machine = self._manager.state() if counting else None
-        self._trace_frame(packet, queued.received_at, infer_ms, detections, frame, events, machine, self._state.value)
-        pose = frame.pose.to_dict()
+        if frame is not None:
+            self._trace_frame(packet, queued.received_at, infer_ms, detections, frame, events, machine, self._state.value)
+        pose = pose_frame.to_dict()
         pose["valid_pose"] = pose.pop("valid")  # 对外的字段名用 valid_pose
         self._post({
             "type": "pose_update", "frame_id": packet.frame_id, "capture_ts": round(packet.capture_ts, 4),
             "infer_ms": round(infer_ms, 1), "image": {"w": int(width), "h": int(height)},
             "persons": len(detections),  # 这一帧模型找到几个「人」：调试面板用它看出画面里有没有人物照片
-            "exercise": machine,
+            "exercise": machine, **ui,
             **pose,
         })

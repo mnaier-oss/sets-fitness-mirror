@@ -28,7 +28,8 @@ class PoseConfig:
 
     model_path: Path = BACKEND_DIR / "models" / "yolo11n-pose.pt"
     img_size: int = 640
-    device: str = "cpu"  # 本阶段明确只用 CPU 推理。留空才是自动（有 CUDA 用显卡）
+    half: bool = False  # 仅在 GPU 上启用半精度
+    device: str = "cpu"  # 默认使用 CPU，--gpu 可启用 CUDA
     box_confidence: float = 0.5  # 人体框的置信度下限
     keypoint_confidence: float = 0.5  # POSE_CONFIDENCE_THRESHOLD：单个关键点的置信度下限
     max_detections: int = 5  # 至多输出几个「人」（YOLO 的 max_det）。输出按置信度排序、不分远近，选谁由 SubjectTracker 决定：

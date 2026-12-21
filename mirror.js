@@ -35,7 +35,7 @@
   const EXIT_DELAY_MS = 2000;                 // 整套训练做完后停多久再收尾：让人看清最后的数字
   const DEFAULT_RATIO = 4 / 3;                // 摄像头出画面之前，画面区域先按这个比例摆好（请求的就是 640×480）
   const DEFAULT_ORIGIN = 'http://127.0.0.1:8765';  // 用 file:// 直接打开网页时，后端按这个地址找
-  const EXERCISE_NAMES = { lateral_raise: '哑铃侧平举', shoulder_press: '哑铃推肩' };
+  const EXERCISE_NAMES = { learned: '自定义动作', lateral_raise: '哑铃侧平举', shoulder_press: '哑铃推肩' };
   const START_HINTS = { lateral_raise: '请从双臂自然下垂开始', shoulder_press: '请从哑铃放在耳边开始' };
   const BONES = [[5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [11, 12], [5, 11], [6, 12], [11, 13], [13, 15],
     [12, 14], [14, 16], [0, 1], [1, 3], [0, 2], [2, 4]];
@@ -67,6 +67,9 @@
     if (!motion || reducedMotion.matches || !target) return null;
     try { return motion(target, keyframes, options) || null; } catch (err) { return null; }
   };
+  const settleEase = [0.22, 1, 0.36, 1];
+  const travelEase = [0.38, 0.04, 0.18, 1];
+  const poseTransform = (x,y,scale) => 'translate('+x+'px,'+y+'px) scale('+scale+')';
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const toast = (text, ms) => { if (bridge) bridge.toast(text, ms); };
 
@@ -95,7 +98,7 @@
   let requestSeq = 0;
   let frameId = 0;
   let sendRun = null;           // 当前这一轮发帧的令牌。换一个新对象就等于叫停上一轮
-  let sendMode = 'none';        // none | probe | full
+  let sendMode = 'none';        // none | probe | full | paused
   let latestPose = null, latestMetrics = null, pendingSummary = null;
   let lastDrawnFrame = -1, rafId = 0;
   let ended = false;            // 这一轮训练已经结束，要重新点「开始自动计数」
@@ -139,7 +142,12 @@
       bridge?.timing?.(next === STATE.TRAINING);
     }
     state = next;
+    if(next!==STATE.PAUSED)progress();
+    else if($("trip"))setText("tripState","已暂停");
     el.view.dataset.state = next;
+    if ([STATE.TRAINING,STATE.PAUSED].includes(next)) {
+      animate(el.primary,{scale:[.978,1]},{duration:.23,ease:settleEase});
+    }
     syncButtons();
     renderStatus();
   }
@@ -203,6 +211,170 @@
   /* ============================================================
      按钮和提示
      ============================================================ */
+  const face=window.SetsFace;
+  let lessonStage='', lessonHint='', learned=false, prepTimer, checkTimer;
+  let guidePhase='', guideCount=0, prepUntil=0;
+// Visual feedback only. A full bar never issues a repetition.
+  const unit = v=>Math.max(0,Math.min(1,v));
+  const visiblePoint = p=>p && p[2]>=.5 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  function visualRange(pose) {
+    if(!pose.valid_pose) return null;
+    if(exercise==='learned')return Number.isFinite(pose.progress)?unit(pose.progress):null;
+    // Preset decision bands may span only a few degrees. For display use the
+    // whole excursion, from hanging to horizontal or ear level to overhead.
+    const p=pose.keypoints, f=pose.frame;
+    if(!p||!f?.ey||!f.ex||!(f.shoulder_width>0))return null;
+    const project=(dx,dy,axis)=>dx*axis[0]+dy*axis[1];
+    const sides=[];
+    for(const j of [5,6]){
+      const a=p[j], b=p[j+(exercise==='lateral_raise'?2:4)];
+      if(!visiblePoint(a)||!visiblePoint(b))return null;
+      const dx=b[0]-a[0],dy=b[1]-a[1];
+      const down=project(dx,dy,f.ey);
+      if(exercise==='lateral_raise'){
+        if(Math.hypot(dx,dy)<.12*f.shoulder_width)return null;
+        const out=(j===5?-1:1)*project(dx,dy,f.ex);
+        sides.push(unit((Math.atan2(out,down)*180/Math.PI-10)/80));
+      }else if(exercise==='shoulder_press'){
+        sides.push(unit((-down/f.shoulder_width-.5)/1.05));
+      }else return null;
+    }
+    return (sides[0]+sides[1])/2;
+  }
+  // Smooth small fluctuations at rest. Keep large changes and direction
+  // reversals responsive even when the detector's frame rate varies.
+  let shown=null, measuredAt=0, missingTimer;
+  const pct=v=>Math.round(v*100)+'%';
+  function setText(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value}
+  function progress(pose) {
+    if (!$('trip')) return;
+    const teaching=!!lessonStage;
+    const n=lessonStage==='checking'?5:guideCount;
+    const active=!!pose && state===STATE.TRAINING && pose.exercise?.exercise===exercise;
+    const now=performance.now();
+    const p=teaching?n/5:active?visualRange(pose):null;
+    const track=$('tripFill');
+    const meter=$('trip');
+    if(active&&!teaching){
+      if(!Number.isFinite(p)){
+        if(shown!==null && now-measuredAt<250)return;
+        setText('tripState','等待关节入镜');setText('tripValue','—');
+        meter.classList.add('uncertain');
+        return;
+      }
+      const dt=now-measuredAt, diff=p-(shown??p);
+      if(shown===null||dt>250||p===0||p===1||Math.abs(diff)>.065)shown=p;
+      else if(Math.abs(diff)>.004){
+        const tau=65-52*unit(Math.abs(diff)/.065);
+        shown+=diff*(1-Math.exp(-Math.max(8,dt)/tau));
+      }
+      measuredAt=now;
+      clearTimeout(missingTimer);
+      missingTimer=setTimeout(()=>{
+        if(state!==STATE.TRAINING||lessonStage)return;
+        meter.classList.add('uncertain');setText('tripState','等待画面');setText('tripValue','—');
+      },400);
+    }else{
+      clearTimeout(missingTimer);shown=null;measuredAt=0;
+    }
+    meter.classList.remove('uncertain');
+    const value=teaching?p:shown;
+    setText('tripTitle',teaching?'示范收集':'往返进度');
+    setText('tripValue',teaching?n+' / 5':value===null?'—':pct(value));
+    track.style.transform='scaleX('+(value??0)+')';
+    const a=active?pose.home||0:0,b=active?pose.turn||1:1;
+    $('tripHome').style.left=pct(a);$('tripTurn').style.left=pct(b);
+    setText('tripStart',teaching?'4 次学习':'起点'+(a?' '+pct(a):''));
+    setText('tripEnd',teaching?'1 次验证':'折返'+(b<1?' '+pct(b):''));
+    const phases={BOTTOM:'起势',RISING:'去程',LIFTING:'去程',PRESSING:'去程',TOP:'折返',LOWERING:'回程',COMPLETED:'回到起点'};
+    setText('tripState',teaching?(lessonStage==='checking'?'正在核对':lessonStage==='prep'?'准备起势':
+      guidePhase==='locate'?'定位起势':n>=4?'验证中':'学习中'):
+      state===STATE.PAUSED?'已暂停':!active?(learned&&exercise==='learned'?'已学会':'等待开始'):
+      pose.lesson_reason==='DEVIATION'?'偏离示范路径':phases[pose.phase||pose.exercise.left_state]||'识别中');
+  }
+
+  // Keep the cue on the image short enough to read from a training distance.
+  // Only a pose result can announce readiness, never the countdown alone.
+  function showCue(text, ready=false){
+    const cue=$('teachCue');
+    if(!cue)return;
+    el.box.classList.toggle('is-teaching',!!text);
+    cue.hidden=!text;
+    cue.dataset.ready=String(ready);
+    if(cue.textContent===text)return;
+    setText('teachCue',text);
+    if(text)animate(cue,{opacity:[.72,1],y:[3,0]},{duration:.18,ease:settleEase});
+  }
+  function updateGuide(g){
+    if(!g || g.phase==='prepare' || lessonStage!=='teach')return;
+    const n=g.accepted;
+    lessonHint=g.hint;
+    if(g.phase===guidePhase && n===guideCount)return;
+    guidePhase=g.phase;guideCount=n;
+    const next=n===4?'验证 · 再做 1 次':'示范 '+(n+1)+' / 4';
+    const cues={locate:'保持起势半秒',ready:n?next:'起势已锁定 · 开始',
+      moving:next,return:'回到起势',relocate:'再做一次确认起势',hold:'保持起势',verify:'正在核对'};
+    showCue(cues[g.phase]||next,['ready','moving','return'].includes(g.phase));
+    syncButtons();
+  }
+  function clearLesson(){
+    clearInterval(prepTimer);clearInterval(checkTimer);lessonStage='';lessonHint='';
+    prepUntil=0;guidePhase='';guideCount=0;showCue('');
+  }
+  function lessonEvent(m){
+    if(!lessonStage)return;
+    clearInterval(checkTimer);
+    if(m.stage==='checking'){
+      lessonStage='checking';stopSending();
+      stopPose();face?.waiting?.('');
+      showCue('正在核对第 5 次');
+      let sec=0;
+      checkTimer=setInterval(()=>{setStatus('正在核对第 5 次 · '+(++sec)+' 秒')},1000);
+    }else if(m.stage==='teach'){
+      lessonStage='teach';updateGuide(m);startSending('full');
+    }else{
+      clearLesson();startSending('full');
+      if(m.stage==='done'){
+        learned=true;
+        lessonHint=m.warning?'已学会 · 请再做几次，核对计数':'已学会 · 回到示范起势后开始计次';
+      }
+    }
+    if(m.hint)lessonHint=m.hint;
+    syncButtons();renderStatus();progress(lessonStage?latestPose:null);fitBox();
+  }
+  async function teach(relock=false){
+    if(busy||disconnected||state!==STATE.MIRROR_READY||lessonStage==='checking')return;
+    delete el.status.dataset.sticky;ended=false;
+    if(lessonStage && !relock){
+      clearLesson();syncButtons();
+      try{await sendCommand('lesson',{op:'cancel'})}catch{enterDisconnected()}
+      progress();renderStatus();return;
+    }
+    clearLesson();
+    const gen=openGeneration, until=performance.now()+Number($('prepTime').value)*1000;
+    prepUntil=until;
+    lessonStage='prep';syncButtons();progress();
+    const tick=()=>{
+      const remaining=Math.ceil((until-performance.now())/1000);
+      if(remaining>0){
+        showCue('准备起势 · '+remaining);
+        lessonHint='摆好动作的起始姿势，停稳半秒。看到“开始”再动。';
+        setStatus(lessonHint);return
+      }
+      clearInterval(prepTimer);
+      lessonStage='teach';lessonHint='请保持起势，等待锁定';
+      showCue('正在定位起势');renderStatus();syncButtons();
+      if(latestPose?.capture_ts>=until/1000)updateGuide(latestPose.guide);
+    };
+    prepTimer=setInterval(tick,120);tick();
+    try{
+      const ack=await sendCommand('lesson',{op:'teach',start_at:until/1000});
+      if(gen!==openGeneration||prepUntil!==until)return;
+      if(!ack.ok){clearLesson();syncButtons();renderStatus();toast('暂时无法开始示范');return}
+      startSending('full');
+    }catch{if(gen===openGeneration&&prepUntil===until)enterDisconnected()}
+  }
+
   function syncButtons() {
     const training = state === STATE.TRAINING, paused = state === STATE.PAUSED;
     const ready = state === STATE.MIRROR_READY;
@@ -214,12 +386,29 @@
     if (el.end.textContent !== endLabel) el.end.textContent = endLabel;
     el.exercises.forEach((button) => {
       button.setAttribute('aria-checked', button.dataset.exercise === exercise ? 'true' : 'false');
-      button.disabled = locked || training || paused || closing;
+      button.disabled = locked || training || paused || closing || !!lessonStage;
     });
     el.primary.disabled = locked || closing || (ready && !disconnected && !exercise);
     el.primary.textContent = training ? tr('暂停') : paused ? tr('继续')
       : ready && disconnected ? tr('重新连接')
       : set.phase === 'finished' ? tr('已完成') : tr('开始自动计数');
+    if($('mirrorKicker')){
+      setText('mirrorKicker',disconnected?'连接中断':lessonStage==='checking'?'正在核对':
+        lessonStage==='prep'?'准备起势':lessonStage?(guideCount>=4?'最后一次验证':'动作示范'):
+        training?'训练中':paused?'已暂停':ended?'训练结束':exercise==='learned'?(learned?'已学会动作':'动作示教'):'准备训练');
+    }
+    if($('teachRow')){
+      const custom=ready&&!disconnected&&exercise==='learned';
+      $('teachRow').hidden=!custom;
+      $('teachAgain').hidden=!learned||!!lessonStage;
+      if($('teachRelock'))$('teachRelock').hidden=lessonStage!=='teach'||guideCount>0;
+      $('prepTime').disabled=!!lessonStage;
+      if(custom){
+        el.primary.textContent=lessonStage==='checking'?'正在核对…':lessonStage?'取消示范':learned?'开始自动计数':'开始示范';
+        if(lessonStage==='checking')el.primary.disabled=true;
+      }
+      requestAnimationFrame(fitBox);
+    }
     el.close.disabled = state === STATE.STOPPING;
   }
 
@@ -249,6 +438,17 @@
     if (!pose || !pose.exercise) return tr('正在识别…');
     const now = performance.now();
     const info = pose.exercise;
+    if(exercise==='learned'){
+      if(/VIEW|SIDE_FLIP/.test(pose.lesson_reason))return '请回到示范时的朝向';
+      if(!pose.valid_pose||pose.progress==null)return '请让运动关节保持可见';
+      if(pose.lesson_reason==='DEVIATION')return '请沿示范路径运动';
+      if(/GUARD|PHASE|REFERENCE/.test(pose.lesson_reason))return '请保持示范时的关节姿态';
+      if(pose.phase==='BOTTOM'&&info.right_state==='BOTTOM'){
+        if(pose.progress<=pose.home&&info.left_reason==='BOTTOM_CONFIRMED'&&info.right_reason==='BOTTOM_CONFIRMED')return '起势已就位，可以开始';
+        if(pose.progress<=pose.home)return '已回到起势';
+      }
+      return ({TOP:'已到折返点，回到起势',LOWERING:'回程中',RISING:'去程中'})[pose.phase]||'请回到示范起势';
+    }
     if (info.reason && info.reason !== 'COUNTED') {
       if (info.reason !== tipSource) {
         tipSource = info.reason;
@@ -274,6 +474,8 @@
     const pose = latestPose;
     if (disconnected) return null;                       // 断线提示由断线处理那边负责，不覆盖
     if (ended && el.status.dataset.sticky === '1') return null;  // 训练结束后的成绩提示保留到下一次动作
+    if(exercise==='learned')return lessonHint || (learned?'回到起势后开始计次':'从动作自己的起势开始，双手可以抬起。示范 4 次，再做 1 次验证。');
+    if (!pose && face) return '正在准备识别…';
     if (!pose) return exercise ? tr('正在检查站位…') : tr('请选择动作');
     if (!pose.valid_pose) return tr(POSE_HINTS[pose.reason]) || tr('请调整站位');
     return exercise ? tr('已就位，可以开始训练') : tr('已就位。请选择动作');
@@ -333,6 +535,7 @@
     cameraOpenedAt = performance.now();
     countCameraFrames();
     if (el.placeholder) el.placeholder.hidden = true;
+    face?.waiting?.("正在定位…");
   }
 
   function countCameraFrames() {
@@ -374,6 +577,11 @@
     if (height > availH) { height = availH; width = height * ratio; }
     el.box.style.width = Math.round(width) + 'px';
     el.box.style.height = Math.round(height) + 'px';
+    // Keep the meter close to the picture on narrow, tall displays.
+    if ($('trip')) {
+      el.view.style.setProperty('--preview-width', Math.round(width)+'px');
+      el.view.style.setProperty('--preview-space', Math.max(0,Math.round((availH-height)/2))+'px');
+    }
   }
 
   /* ============================================================
@@ -442,7 +650,11 @@
         if (entry) { pending.delete(message.request_id); clearTimeout(entry.timer); entry.resolve(message); }
         break;
       }
+      case 'lesson': lessonEvent(message);break;
       case 'pose_update':
+        if (!!message.preview_only !== (state === STATE.PAUSED)) break;
+        if(lessonStage==='teach')updateGuide(message.guide);
+        if (!message.preview_only) progress(message);
         latestPose = message; lastPoseAt = performance.now();
         perf.latencies.push(lastPoseAt - message.capture_ts * 1000);  // 抓帧 → 结果回到页面（后端的时间戳单位是秒）
         if (perf.latencies.length > 240) perf.latencies.shift();
@@ -478,6 +690,16 @@
   }
 
   // 停下识别之后把骨架清掉：不发帧就不会有新的结果，留着上一帧的骨架看起来像卡住了
+  // When a set ends, resume preview on the same socket to keep the protected view live.
+  async function restorePreview() {
+    if(!face||disconnected||state!==STATE.MIRROR_READY)return;
+    const generation=openGeneration, socket=ws;
+    try{
+      const ack=await sendCommand('lesson',{op:'preview'});
+      if(ack.ok&&!stale(generation)&&state===STATE.MIRROR_READY&&ws===socket)startSending('full');
+    }catch{if(!stale(generation)&&ws===socket)enterDisconnected()}
+  }
+
   function stopPose() {
     latestPose = null;
     lastDrawnFrame = -1;
@@ -516,6 +738,7 @@
     const wasTraining = state === STATE.TRAINING || state === STATE.PAUSED;
     ended = ended || wasTraining;
     abandonSet();  // 计数器不收起：它是健身镜会话的一部分，做到一半的数字留着
+    clearLesson();learned=false;progress();
     disconnected = true;
     setState(STATE.MIRROR_READY);
     setStatus(wasTraining
@@ -524,13 +747,23 @@
     syncButtons();
   }
 
-  // 看门狗：只在计数中、正在发帧的时候看。后端活着但不再回结果时连接不会自己断开，
-  // 这里先提示、再按连接中断处理。暂停、关闭时不发帧，没有结果是正常的，不看
+  // 暂停时保留实时取景。贴纸帧迟到时退回动态模糊画面，避免定格。
   function watchdog() {
-    if (state !== STATE.TRAINING || sendMode !== 'full') return;
     const silent = performance.now() - lastPoseAt;
+    if (sendMode === 'paused') {
+      if (silent > 950 && latestPose) {
+        stopPose();
+        face?.waiting?.('');
+      }
+      return;
+    }
+    if(sendMode!=='full'||(state!==STATE.TRAINING&&!(face&&state===STATE.MIRROR_READY)))return;
     if (silent >= POSE_DEAD_MS) { teardownSocket(); enterDisconnected(); return; }
-    if (silent >= POSE_WARN_MS) setStatus(tr('后端好像没有响应，再等一会儿…'));
+    if(face && silent>950){
+      face.waiting?.('正在同步画面…');
+      overlayCtx.clearRect(0,0,el.overlay.width,el.overlay.height);
+    }
+    if (silent >= POSE_WARN_MS) setStatus(face?'正在准备识别，请稍候…':tr('后端好像没有响应，再等一会儿…'));
   }
 
   // 摄像头帧率低时光线通常不够：曝光被拉长，画面和骨架一起卡，动作快了还会漏计。每次打开健身镜只提醒一次
@@ -569,7 +802,7 @@
   function startSending(mode) {
     stopSending();
     sendMode = mode;
-    if (mode === 'full') lastPoseAt = performance.now();  // 从现在起应该开始收到识别结果
+    if (mode !== 'probe') lastPoseAt = performance.now();  // 从现在起应该开始收到识别结果
     const token = sendRun = {};
     lastCaptureAt = 0;  // 刚切换发送模式：第一帧立刻发
     (async () => {
@@ -580,7 +813,7 @@
     })();
   }
 
-  const sendInterval = () => (sendMode === 'full' ? SEND_INTERVAL_MS : PROBE_INTERVAL_MS);
+  const sendInterval = () => (sendMode === 'probe' ? PROBE_INTERVAL_MS : SEND_INTERVAL_MS);
 
   // 定时器每到一个间隔调用一次，摄像头出新画面时也调用一次，发多快只在这里决定。
   // 不发的情况：离上一帧太近、上一帧还在编码、要发的还是上次发过的那个画面（省掉重复的推理）。
@@ -605,6 +838,7 @@
 
   async function captureAndSend() {
     const socket = ws;
+    const token = sendRun;
     if (!socket || socket.readyState !== WebSocket.OPEN || el.video.readyState < 2) { perf.skipped += 1; return; }
     if (socket.bufferedAmount > MAX_BUFFERED_BYTES) { perf.skipped += 1; return; }  // 发送缓存太大：跳过这一帧，不堆积
     const [width, height] = captureSize();
@@ -618,8 +852,8 @@
     const blob = await new Promise((resolve) => captureCanvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
     perf.encodeMs += performance.now() - encodeStart;
     if (!blob) { perf.encodeFailed += 1; return; }
-    if (sendMode === 'none' || ws !== socket) return;      // 编码期间已经停下或换了连接：这一帧不发了
     const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (!token || token !== sendRun || ws !== socket) return; // 暂停前后在途的帧不能混用
     const payload = new Uint8Array(13 + bytes.length);
     const view = new DataView(payload.buffer);             // 和后端约定：大端序
     view.setUint8(0, PROTOCOL_VERSION);
@@ -627,6 +861,7 @@
     view.setFloat64(5, captureTs, false);
     payload.set(bytes, 13);
     if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_BUFFERED_BYTES) { perf.skipped += 1; return; }
+    face?.store(frameId,captureCanvas);
     socket.send(payload);
     frameId = (frameId + 1) >>> 0;
     perf.encoded += 1;
@@ -765,8 +1000,14 @@
   function appearCounter() {
     el.countInner.style.willChange = 'transform';  // 只在动画期间提升成合成层，动画结束就撤掉
     if (!motion || reducedMotion.matches) { el.countInner.style.opacity = '1'; landInCorner(); return; }
-    track(animate(el.countInner, { opacity: [0, 1], scale: [0.82, 1] }, { duration: 0.4, ease: [0.16, 1, 0.3, 1] }));
-    el.slashes.forEach((slash) => track(animate(slash, { opacity: [0, 1], scaleY: [0, 1] }, { duration: 0.5, ease: [0.22, 1, 0.36, 1] })));
+    const intro = animate(el.countInner, {
+      opacity:[0,1], transform:['translateY(6px) scale(.91)','translateY(0px) scale(1)']
+    }, {duration:.36,ease:settleEase});
+    if (intro) track(intro);
+    else el.countInner.style.opacity='1';
+    el.slashes.forEach((slash,i) => track(animate(slash, {
+      opacity:[0,1], transform:['scaleY(.25)','scaleY(1)']
+    }, {duration:.32,delay:.06+i*.035,ease:settleEase})));
   }
 
   // 画面区域的尺寸定下来（摄像头出了画面）之后才飞，落点按真实尺寸量。在正中央至少停 0.7 秒，和原来的节奏一样
@@ -779,13 +1020,18 @@
       if (stale(generation) || landed || !counterOn) return;
       const target = computeCorner();  // 起飞前量好终点：之后即使布局变了也按这个飞
       corner = target;
-      const moving = animate(el.countInner, { x: target.x, y: target.y, scale: target.scale }, { duration: 0.85, ease: [0.22, 1, 0.36, 1] });
+      // Motion composits translation and scale on one transform track in the browser.
+      const travel = el.countInner.animate
+        ? {transform:[poseTransform(0,0,1),poseTransform(target.x,target.y,target.scale)]}
+        : {x:target.x,y:target.y,scale:target.scale};
+      const moving = animate(el.countInner, travel, {duration:.72,ease:travelEase});
       if (!moving) { landInCorner(); return; }
       track(moving);
       flightMotion = moving;
       Promise.resolve(moving).catch(() => {}).then(() => {
-        flightMotion = null;  // 放完了：之后由样式接管
-        if (!stale(generation) && counterOn) landInCorner();
+        if (stale(generation) || !counterOn || flightMotion!==moving) return;
+        flightMotion = null;
+        landInCorner();
       });
       landTimer = setTimeout(() => {  // 后台标签页里引擎的完成通知可能迟迟不来：到时间照样落位
         landTimer = 0;
@@ -814,7 +1060,7 @@
   }
 
   function clearCounterStyles() {
-    [el.countInner, el.countValue, el.setValue, el.setRow, ...el.slashes].forEach((node) => {
+    [el.count, el.countInner, el.countValue, el.setValue, el.setRow, ...el.slashes].forEach((node) => {
       if (!node || !node.style) return;
       node.style.transform = '';
       node.style.opacity = '';
@@ -849,8 +1095,29 @@
 
   // 整套训练做完的收尾：计数器从右下角飞回画面正中央 → 消散 → 离开健身镜去总结页。
   // 飞回去和飞出来是同一段位移，只是方向反过来
+  function returnFlight(duration){
+    // Fly the anchor itself. Its children keep their corner layout through the exit.
+    if(!landed||!el.count.animate||reducedMotion.matches)return null;
+    const box=el.box.getBoundingClientRect(), here=el.count.getBoundingClientRect();
+    const x=box.left+box.width/2-here.left-here.width/2;
+    const y=box.top+box.height/2-here.top-here.height/2;
+    const a=animate(el.count,{
+      transform:[poseTransform(0,0,1),poseTransform(x,y,1/CORNER_SCALE),poseTransform(x,y,1.035/CORNER_SCALE)],
+      opacity:[1,1,0],filter:['blur(0px)','blur(0px)','blur(5px)']
+    },{duration:duration/1000,times:[0,.74,1],ease:[travelEase,[.4,0,.9,.5]]});
+    if(!a)return null;
+    track(a);
+    return Promise.race([Promise.resolve(a).catch(()=>{}),sleep(duration+100)]);
+  }
+
   function finishMirror() {
     if (!counterOn || state === STATE.STOPPING) return;
+    const backHome=returnFlight(1150);
+    if(backHome){
+      const generation=openGeneration;
+      backHome.then(()=>{if(!stale(generation)&&counterOn)closeMirror('done')});
+      return;
+    }
     if (!landed || !motion || reducedMotion.matches) { closeMirror('done'); return; }
     setStatus('');  // 状态提示不用跟着挪位置：马上就要离开了
     // 先量：计数器现在贴在右下角，它的中心离画面中心多远
@@ -934,7 +1201,7 @@
     if (moved) exercise = null;  // 自定义名称不一定对应识别器，必须重新选择
     if (finished || moved) {
       setState(STATE.MIRROR_READY);
-      if (moved) el.status.dataset.sticky = '1';  // 换动作的提示留到用户操作
+      if (moved) {el.status.dataset.sticky = '1';restorePreview()}  // 换动作的提示留到用户操作
     }
     later(350, () => {  // 步骤二：已完成组数加一，斜杠轻轻亮一下
       set.setsDone = plan.done + 1;
@@ -1002,7 +1269,7 @@
   function drawOverlay() {
     rafId = requestAnimationFrame(drawOverlay);
     const pose = latestPose;
-    if (!pose || !pose.keypoints || !pose.image) return;
+    if (!pose || !pose.image) return;
     if (el.overlay.width !== pose.image.w || el.overlay.height !== pose.image.h) {
       el.overlay.width = pose.image.w;
       el.overlay.height = pose.image.h;
@@ -1010,30 +1277,32 @@
     }
     if (pose.frame_id === lastDrawnFrame) return;   // 没有新的姿态就不重画
     lastDrawnFrame = pose.frame_id;
-    const ctx = overlayCtx, points = pose.keypoints;
+    if(face && !face.paint(pose,performance.now()))return;
+    const ctx = overlayCtx, points = pose.keypoints || [];
     const unit = el.overlay.width / 640;
-    const visible = (point) => point && Number.isFinite(point[0]) && point[2] >= 0.5;
+    const visible = visiblePoint;
     ctx.clearRect(0, 0, el.overlay.width, el.overlay.height);
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(2, 2.5 * unit);
     ctx.strokeStyle = GREEN;
     for (const [a, b] of BONES) {
-      if (visible(points[a]) && visible(points[b])) {
+      if (a>=5 && b>=5 && visible(points[a]) && visible(points[b])) {
         ctx.beginPath();
         ctx.moveTo(points[a][0], points[a][1]);
         ctx.lineTo(points[b][0], points[b][1]);
         ctx.stroke();
       }
     }
-    points.forEach((point) => {
-      if (!point || !Number.isFinite(point[0])) return;
+    points.forEach((point,i) => {
+      if(face && i<5)return;
+      if (!visible(point)) return;
       ctx.beginPath();
       ctx.arc(point[0], point[1], (visible(point) ? 3.5 : 2.5) * unit, 0, Math.PI * 2);
       ctx.fillStyle = visible(point) ? GREEN : RED;
       ctx.fill();
     });
     const frame = pose.frame;
-    if (frame && frame.shoulder_mid && frame.ex && frame.ey) {  // 人体局部坐标轴：肩中点出发
+    if (debugOn && frame && frame.shoulder_mid && frame.ex && frame.ey) {  // 人体局部坐标轴：肩中点出发
       const [sx, sy] = frame.shoulder_mid;
       ctx.strokeStyle = ORANGE;
       ctx.lineWidth = Math.max(2, 2 * unit);
@@ -1121,7 +1390,9 @@
       await connectSocket(generation);             // 3. WebSocket，等到后端说 server_ready
       if (stale(generation)) return;
       setState(STATE.MIRROR_READY);
-      startSending('probe');
+      if(face)await sendCommand('lesson',{op:'preview'});
+      if(stale(generation))return;
+      startSending(face?'full':'probe');
       rafId = requestAnimationFrame(drawOverlay);
     } catch (err) {
       if (err instanceof Cancelled || stale(generation)) return;  // 健身镜已经关了：不提示、不碰界面
@@ -1161,7 +1432,9 @@
       setState(STATE.MIRROR_READY);
       if (exercise) await sendCommand('select_exercise', { exercise }).catch(() => {});
       if (stale(generation)) return;
-      startSending('probe');
+      if(face)await sendCommand('lesson',{op:'preview'});
+      if(stale(generation))return;
+      startSending(face?'full':'probe');
     } catch (err) {
       if (err instanceof Cancelled || stale(generation)) return;  // 健身镜已经关了
       toast(describeError(err), 4200);
@@ -1173,12 +1446,19 @@
   async function selectExercise(button) {
     if (state !== STATE.MIRROR_READY || disconnected || busy) return;
     const name = button.dataset.exercise;
-    if (!name || name === exercise) return;
+    if (!name || name === exercise || lessonStage) return;
+    animate(button,{scale:[.98,1]},{duration:.21,ease:settleEase});
+    lessonHint='';
+    if(name==='learned'){
+      exercise=name;ended=false;delete el.status.dataset.sticky;
+      syncButtons();renderStatus();progress();return
+    }
     setBusy(true);
     try {
       const ack = await sendCommand('select_exercise', { exercise: name });
       if (ack.ok) {
         exercise = name;
+        progress();
         ended = false;
         delete el.status.dataset.sticky;
         tipSource = '';
@@ -1197,6 +1477,7 @@
     if (state !== STATE.MIRROR_READY || busy) return;
     if (disconnected) { reconnect(); return; }
     if (!exercise) return;
+    if(exercise==='learned'&&(!learned||lessonStage))return teach();
     setBusy(true);
     ensureAudio();                        // 声音要在用户点了按钮之后才能播放
     const token = set.token + 1;         // 这一组的事件凭证：后端确认之后才生效
@@ -1231,10 +1512,14 @@
   async function pauseCounting() {
     if (state !== STATE.TRAINING || busy) return;
     setBusy(true);
-    stopSending();                         // 先停发帧，再通知后端：暂停期间不会有新的帧参与
+    stopSending(); // 先截断训练帧，等后端确认切换后再发送预览帧
     try {
-      const ack = await sendCommand('pause_counting');
-      if (ack.ok) setState(STATE.PAUSED);
+      const ack = await sendCommand('pause_counting', {live_preview: !!face});
+      if (ack.ok) {
+        setState(STATE.PAUSED);
+        if (ack.live_preview) startSending('paused');
+        else { stopPose(); face?.waiting?.(''); }
+      }
       else { startSending('full'); toast(tr(ack.message) || tr('暂停没有成功')); }
     } catch (err) {
       teardownSocket();  // 超时或发送失败：不猜后端执行没执行，按连接中断处理
@@ -1247,10 +1532,15 @@
   async function resumeCounting() {
     if (state !== STATE.PAUSED || busy) return;
     setBusy(true);
+    const previousMode = sendMode;
+    stopSending();
     try {
       const ack = await sendCommand('resume_counting');   // 后端确认恢复了才继续发帧
       if (ack.ok) { setState(STATE.TRAINING); startSending('full'); }
-      else toast(tr(ack.message) || tr('继续没有成功'));
+      else {
+        if (previousMode === 'paused') startSending('paused');
+        toast(tr(ack.message) || tr('继续没有成功'));
+      }
     } catch (err) {
       teardownSocket();
       enterDisconnected();
@@ -1265,10 +1555,15 @@
     // 计过次数就按「完成本组」处理，走和做满目标一样的流程；一次都没计到就只是结束这一轮
     if (set.plan && set.target == null && set.phase === 'counting' && set.reps > 0) return completeSet();
     setBusy(true);
+    const previousMode = sendMode;
     stopSending();
     try {
       const ack = await sendCommand('end_training');
-      if (!ack.ok) { if (state === STATE.TRAINING) startSending('full'); toast(tr(ack.message) || tr('结束没有成功')); return; }  // 被拒绝：恢复到发命令之前
+      if (!ack.ok) {
+        if (previousMode !== 'none') startSending(previousMode);
+        toast(tr(ack.message) || tr('结束没有成功'));
+        return;
+      }
       stopPose();             // 不再发帧：把上一帧的骨架清掉，不然看起来像卡住了
       ended = true;
       set.phase = 'idle';     // 这一组没做完，不记入训练记录；数字留在计数器上，重新开始时归零
@@ -1281,7 +1576,7 @@
         ? tr('训练结束：本次完成 {0} 次{1}', count, exerciseName(ack.exercise || exercise))
         : tr('训练结束：本次没有计到有效的{0}', exerciseName(ack.exercise || exercise)));
       toast(tr('本次完成 {0} 次', count), 3200);
-      // 不恢复探测帧：后端这一轮已经结束，收了帧也不处理。重新点「开始自动计数」才恢复发帧
+      await restorePreview();
     } catch (err) {
       teardownSocket();
       enterDisconnected();
@@ -1294,11 +1589,15 @@
   async function closeMirror(next = 'home') {
     if (state === STATE.IDLE || state === STATE.STOPPING) return;
     openGeneration += 1;  // 还在进行中的打开 / 重连流程作废
+    const returning=next==='home'&&state!==STATE.INITIALIZING?returnFlight(520):null;
     setState(STATE.STOPPING);
     stopSending();
+    // Stop camera capture immediately, even while the counter flies back.
+    if(face && stream){releaseStream(stream);stream=null}
     try {
       if (ws && ws.readyState === WebSocket.OPEN) await sendCommand('close_mirror', {}, 1000);
     } catch (err) { /* 后端已经不在了也没关系，本地的资源照样释放 */ }
+    if(returning)await returning;
     await releaseEverything();
     if (bridge) bridge.showView(next); else el.view.hidden = true;
     setState(STATE.IDLE);
@@ -1326,6 +1625,7 @@
   }
 
   function resetSession() {
+    clearLesson();learned=false;face?.clear();progress();
     exercise = null;
     repCount = 0;
     seenEvents = new Set();
@@ -1353,6 +1653,8 @@
   /* ============================================================
      事件绑定
      ============================================================ */
+  $('teachAgain')?.addEventListener('click',()=>teach());
+  $('teachRelock')?.addEventListener('click',()=>teach(true));
   el.open.addEventListener('click', openMirror);
   el.close.addEventListener('click', () => closeMirror('home'));
   el.primary.addEventListener('click', () => {
@@ -1364,7 +1666,12 @@
   el.exercises.forEach((button) => button.addEventListener('click', () => selectExercise(button)));
   if (el.debugToggle) el.debugToggle.addEventListener('click', () => { debugOn = !debugOn; if (!debugOn) el.debug.textContent = ''; else renderDebug(); });
   window.addEventListener('resize', fitBox);
+  if(window.ResizeObserver&&el.box.parentElement){
+    const resize=new ResizeObserver(()=>{if(!el.view.hidden)fitBox()});
+    resize.observe(el.box.parentElement);
+  }
   window.addEventListener('pagehide', () => {   // 关掉页面：不让摄像头和连接留着
+    clearLesson();face?.clear();
     openGeneration += 1;
     if (state === STATE.IDLE) return;
     stopSending();

@@ -43,6 +43,14 @@ class ExerciseManager:
         if self.status == "running":
             self.status = "paused"
 
+    def start_template(self, template) -> dict[str, Any]:
+        """Use one numeric template with the same lifecycle and RepEvent as built-in rules."""
+        from exercises.learned import LearnedRecognizer
+        self._recognizer = LearnedRecognizer(self._config, template)
+        self.exercise = self._recognizer.name
+        self.status = "running"
+        return self.state()
+
     def resume(self) -> None:
         if self.status == "paused":
             self._recognizer.restart_cycles("RESUMED")

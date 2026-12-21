@@ -4,7 +4,7 @@
     STARTING → MODEL_LOADING → MODEL_WARMING_UP → READY → RUNNING → STOPPED
 任何一步失败都进入 ERROR 并记下原因；没就绪就不会报告 READY，也不允许推理。
 
-本阶段只用 CPU 推理。推理串行执行：同一时刻只有一个线程在调用模型。
+模型加载、预热和不同会话的推理使用同一个线程，复用设备上下文。
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import statistics
 import threading
 import time
 from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,9 @@ class PoseModelService:
         self._error: str | None = None
         self._state_lock = threading.Lock()  # 保护状态和统计字段
         self._infer_lock = threading.Lock()  # 推理串行：模型同一时刻只被一个线程调用
-        self._thread: threading.Thread | None = None
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pose-model")
+        self._startup: Future | None = None
+        self._released = False
         self._recent: deque[float] = deque(maxlen=RECENT_INFERENCE_SAMPLES)
         self._inference_count = 0
         self.timings: dict[str, Any] = {
@@ -88,15 +91,14 @@ class PoseModelService:
 
     def start(self) -> None:
         """在后台线程里加载并预热模型。服务可以先起来对外报告进度。"""
-        if self._thread is not None:
-            return
-        self._thread = threading.Thread(target=self._load_and_warm_up, name="model-load", daemon=True)
-        self._thread.start()
+        with self._infer_lock:
+            if self._startup is None and not self._released:
+                self._startup = self._worker.submit(self._load_and_warm_up)
 
     def wait_until_ready(self, timeout: float | None = None) -> bool:
         """阻塞等到加载和预热结束（或失败）。启动脚本和测试用。"""
-        if self._thread is not None:
-            self._thread.join(timeout)
+        if self._startup is not None:
+            wait([self._startup], timeout=timeout)
         return self.ready
 
     def infer(self, image_bgr: np.ndarray) -> tuple[list, float]:
@@ -105,8 +107,10 @@ class PoseModelService:
         if not self.ready:
             raise RuntimeError(f"model not ready (state={state.value})")
         with self._infer_lock:
+            if self._released:
+                raise RuntimeError("model stopped")
             start = time.perf_counter()
-            detections = self._estimator.infer(image_bgr)
+            detections = self._worker.submit(self._estimator.infer, image_bgr).result()
             elapsed_ms = (time.perf_counter() - start) * 1000.0
         with self._state_lock:
             self._recent.append(elapsed_ms)
@@ -116,10 +120,14 @@ class PoseModelService:
         return detections, elapsed_ms
 
     def release(self) -> None:
-        if self._thread is not None:
-            self._thread.join(timeout=10.0)
         with self._infer_lock:
-            self._estimator.release()
+            if self._released:
+                return
+            self._released = True
+            try:
+                self._worker.submit(self._estimator.release).result()
+            finally:
+                self._worker.shutdown(wait=True)
         with self._state_lock:
             if self._state is not ModelState.ERROR:
                 self._state = ModelState.STOPPED
@@ -156,8 +164,7 @@ class PoseModelService:
             height, width = PoseEstimator.WARMUP_SIZE
             blank = np.full((height, width, 3), 114, dtype=np.uint8)
             start = time.perf_counter()
-            with self._infer_lock:
-                self._estimator.infer(blank)
+            self._estimator.infer(blank)
             self.timings["first_inference_ms"] = round((time.perf_counter() - start) * 1000.0)
 
             start = time.perf_counter()
@@ -166,9 +173,8 @@ class PoseModelService:
 
             samples = []
             for _ in range(STEADY_SAMPLES):
-                with self._infer_lock:
-                    tick = time.perf_counter()
-                    self._estimator.infer(blank)
+                tick = time.perf_counter()
+                self._estimator.infer(blank)
                 samples.append((time.perf_counter() - tick) * 1000.0)
             self.timings["steady_inference_ms"] = round(statistics.median(samples), 1)
             with self._state_lock:

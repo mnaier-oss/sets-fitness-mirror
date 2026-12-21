@@ -8,3 +8,12 @@ backend/logs/
 backend/recordings/*
 !backend/recordings/demo_synthetic.jsonl
 !backend/recordings/demo_synthetic.png
+
+backend/models/*.pt
+!backend/models/yolo11n-pose.pt
+*.mp4
+*.webm
+*.mov
+*.avi
+*.wav
+*.jsonl
